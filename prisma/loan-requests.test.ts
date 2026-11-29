@@ -8,6 +8,7 @@ import { createPrismaClient } from "@/lib/prisma";
 
 vi.mock("server-only", () => ({}));
 
+import { addBlockedRange, type AvailabilityDb } from "@/server/dal/availability";
 import { approveLoanRequest, createLoanRequest, declineLoanRequest } from "@/server/dal/loan-requests";
 import type { DayRange } from "@/server/domain/booking";
 import type { LoanRequestDeclinedEvent, LoanRequestNotifier } from "@/server/notifications/loan-request-notifier";
@@ -302,6 +303,23 @@ describe.skipIf(!testDatabaseUrl)("loan requests (test database)", () => {
       if (holderError) throw holderError;
     }
     return all;
+  }
+
+  /**
+   * A client for a DAL function that opens its own interactive transaction,
+   * which instead runs its callback inside the holder's transaction `tx`. The
+   * DAL code (lock statements and writes) is unchanged; only the transaction
+   * boundary moves, so its locks stay held until the holder commits. The
+   * array form of $transaction isn't used by the DAL and is rejected.
+   */
+  function insideHolder(tx: Tx): AvailabilityDb {
+    const $transaction = ((callback: unknown) => {
+      if (typeof callback !== "function") {
+        throw new Error("insideHolder only supports interactive (callback) transactions.");
+      }
+      return (callback as (inner: Tx) => Promise<unknown>)(tx);
+    }) as AvailabilityDb["$transaction"];
+    return { item: tx.item, availability: tx.availability, $transaction };
   }
 
   /** Holds the item row exclusively, as an approval in progress does. */
@@ -811,21 +829,17 @@ describe.skipIf(!testDatabaseUrl)("loan requests (test database)", () => {
       async () => {
         const request = await pendingRequest(bob, "2030-06-10", "2030-06-12");
 
-        // The holder mirrors US-3's addBlockedRange: share-lock the item and
-        // the owner's membership in one statement, then insert the block.
+        // The holder runs the real, merged US-3 addBlockedRange (its
+        // FOR SHARE OF i, m lock statement and its insert) inside the held
+        // transaction, so its locks stay held until the holder commits.
         const results = await raceAgainstHolder(
           async (tx) => {
-            await tx.$queryRaw(Prisma.sql`
-              SELECT i."id"
-              FROM "Item" i
-              JOIN "Membership" m ON m."communityId" = i."communityId" AND m."userId" = ${lena.id}
-              WHERE i."id" = ${drill.id}
-                AND i."communityId" = ${alpha.id}
-                AND i."ownerId" = ${lena.id}
-                AND i."status" = 'PUBLISHED'
-              FOR SHARE OF i, m
-            `);
-            await tx.availability.create({ data: { itemId: drill.id, startDate: d("2030-06-11"), endDate: d("2030-06-11") } });
+            const added = await addBlockedRange(
+              lena,
+              { communityId: alpha.id, itemId: drill.id, range: { startDate: "2030-06-11", endDate: "2030-06-11", note: null } },
+              () => insideHolder(tx),
+            );
+            expect(added).toEqual({ id: expect.any(String) });
           },
           [() => approveLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, competitorClient)],
         );

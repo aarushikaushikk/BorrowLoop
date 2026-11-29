@@ -2,7 +2,7 @@
 
 import { refresh } from "next/cache";
 import { COMMUNITIES_PATH } from "@/lib/auth/routes";
-import { parseReviewLoanRequest } from "@/lib/validation/loan-request";
+import { parseReviewLoanRequest, type LoanRequestField } from "@/lib/validation/loan-request";
 import { getCommunityAccess } from "@/server/auth/community-access";
 import { approveLoanRequest, declineLoanRequest } from "@/server/dal/loan-requests";
 import { incompleteNoopLoanRequestNotifier } from "@/server/notifications/loan-request-notifier";
@@ -18,6 +18,17 @@ export type DeclineLoanRequestState =
   | { status: "idle" }
   | { status: "error"; message: string }
   | { status: "declined" };
+
+/** The result shown by the borrower's "Request to borrow" form. */
+export type RequestLoanState =
+  | { status: "idle" }
+  | { status: "error"; message: string; fieldErrors?: Partial<Record<LoanRequestField, string>> }
+  | { status: "requested" };
+
+/** RED placeholder (cycle 4): does nothing and stays idle. */
+export async function requestLoanAction(_previousState: RequestLoanState, _formData: FormData): Promise<RequestLoanState> {
+  return { status: "idle" };
+}
 
 const APPROVE_FAILED_MESSAGE = "We couldn't approve that request. Refresh the page and try again.";
 const APPROVE_UNAVAILABLE_MESSAGE = "Those dates are no longer available, so this request can't be approved.";

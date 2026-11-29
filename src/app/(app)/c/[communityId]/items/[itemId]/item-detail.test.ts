@@ -38,6 +38,17 @@ vi.mock("@/app/(app)/c/[communityId]/items/[itemId]/actions", () => ({
   addBlockedRangeAction: vi.fn(),
   removeBlockedRangeAction: vi.fn(),
 }));
+// US-5 harness: the page also reads booking data and renders the request and
+// review controls. Mocked so these tests never reach a database client, with
+// no bookings or requests so the US-3 assertions below see the same page.
+vi.mock("@/server/dal/loan-request-views", () => ({
+  getItemBookingView: vi.fn(async () => ({ reserved: [], pendingRequests: [], myRequests: [] })),
+}));
+vi.mock("@/app/(app)/c/[communityId]/loan-requests/actions", () => ({
+  requestLoanAction: vi.fn(),
+  approveLoanRequestAction: vi.fn(),
+  declineLoanRequestAction: vi.fn(),
+}));
 
 const COMMUNITY_ID = "clx0community0001";
 const ITEM_ID = "clx0item000000001";
