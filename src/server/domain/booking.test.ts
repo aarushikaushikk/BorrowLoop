@@ -83,6 +83,35 @@ describe("hasConflict", () => {
   });
 });
 
+// Cycle 2: the requested range itself is validated before any conflict check,
+// even when there is nothing to compare it against.
+describe("range validation before conflict checks", () => {
+  const inverted = range("2026-12-07", "2026-12-05");
+  const invalidDate: DayRange = { startDate: new Date(Number.NaN), endDate: day("2026-12-05") };
+
+  it.each([
+    ["a range whose start is after its end", inverted],
+    ["a range with an invalid Date", invalidDate],
+  ])("hasConflict throws a RangeError for %s even with no unavailable ranges", (_label, bad) => {
+    expect(() => hasConflict(bad, [])).toThrow(RangeError);
+  });
+
+  it.each([
+    ["a range whose start is after its end", inverted],
+    ["a range with an invalid Date", invalidDate],
+  ])("decideLoanRequest throws a RangeError for %s even with no unavailable ranges", (_label, bad) => {
+    expect(() =>
+      decideLoanRequest({ requesterId: "borrower-user-id", ownerId: "owner-user-id", range: bad, unavailable: [] }),
+    ).toThrow(RangeError);
+  });
+
+  it("decideLoanRequest validates the range before the ownership check", () => {
+    expect(() =>
+      decideLoanRequest({ requesterId: "owner-user-id", ownerId: "owner-user-id", range: inverted, unavailable: [] }),
+    ).toThrow(RangeError);
+  });
+});
+
 describe("decideLoanRequest", () => {
   const OWNER = "owner-user-id";
   const BORROWER = "borrower-user-id";
