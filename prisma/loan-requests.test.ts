@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { Prisma } from "@/generated/prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { Prisma, PrismaClient } from "@/generated/prisma/client";
 import type { LoanStatus } from "@/generated/prisma/enums";
 import { createPrismaClient } from "@/lib/prisma";
 
@@ -37,13 +38,39 @@ function range(start: string, end: string): DayRange {
 }
 
 const pidRowsSchema = z.array(z.object({ pid: z.number() }));
-const countRowsSchema = z.array(z.object({ n: z.number() }));
+/** One backend in the holder's lock-wait chain. No query text, user or address is selected. */
+const chainRowsSchema = z.array(
+  z.object({
+    pid: z.number(),
+    competitor: z.boolean(),
+    wait_event_type: z.string().nullable(),
+    wait_event: z.string().nullable(),
+    blockers: z.array(z.number()),
+  }),
+);
+/**
+ * The application_name of the connections the competing DAL calls run on.
+ * Only these backends count toward the expected number of waiters, so an
+ * unrelated transaction in the database can never satisfy the count.
+ */
+const COMPETITOR_APPLICATION_NAME = `${RUN}-competitor`;
 
 describe.skipIf(!testDatabaseUrl)("loan requests (test database)", () => {
   const db = testDatabaseUrl ? createPrismaClient(testDatabaseUrl) : null!;
   /** A separate client, so holder transactions always use their own connection. */
   const holderDb = testDatabaseUrl ? createPrismaClient(testDatabaseUrl) : null!;
+  /**
+   * The client the concurrency tests' competing DAL calls use. Its
+   * connections carry COMPETITOR_APPLICATION_NAME (a pg pool option; the
+   * connection string itself is passed through untouched).
+   */
+  const competitorDb = testDatabaseUrl
+    ? new PrismaClient({
+        adapter: new PrismaPg({ connectionString: testDatabaseUrl, application_name: COMPETITOR_APPLICATION_NAME }),
+      })
+    : null!;
   const getClient = () => db;
+  const competitorClient = () => competitorDb;
 
   // Fixtures, recreated for every test:
   //   lena: MEMBER of Alpha and Beta; owns `drill` (PUBLISHED) and `draft` (DRAFT) in Alpha
@@ -111,7 +138,7 @@ describe.skipIf(!testDatabaseUrl)("loan requests (test database)", () => {
   afterAll(async () => {
     if (!testDatabaseUrl) return;
     await cleanUp();
-    await Promise.all([db.$disconnect(), holderDb.$disconnect()]);
+    await Promise.all([db.$disconnect(), holderDb.$disconnect(), competitorDb.$disconnect()]);
   });
 
   // ---------- Fixture helpers ----------
@@ -172,26 +199,57 @@ describe.skipIf(!testDatabaseUrl)("loan requests (test database)", () => {
   // ---------- Deterministic lock synchronization ----------
 
   /**
-   * Polls until at least `expected` backends are waiting on locks held by
-   * `holderPid` (per `pg_blocking_pids`). Fails fast if every competitor has
-   * already finished, which means it never waited on the holder, and fails
-   * after SYNC_DEADLINE_MS otherwise. The short sleep is only the polling
-   * interval: the test proceeds on the observed lock wait, never on a delay.
+   * Polls until at least `expected` competitor backends are waiting in the
+   * holder's lock-wait chain. Fails fast if every competitor has already
+   * finished, which means it never waited on the holder, and fails after
+   * SYNC_DEADLINE_MS otherwise. The short sleep is only the polling interval:
+   * the test proceeds on the observed lock wait, never on a delay.
+   *
+   * The chain is followed transitively. `pg_blocking_pids` reports only a
+   * backend's direct blockers, and when two transactions queue for the same
+   * locked row, the second waits on the first waiter's tuple lock rather than
+   * on the holder. Counting direct waiters only would never see it (the
+   * cycle 2 GREEN sync failure). Only backends whose application_name is
+   * COMPETITOR_APPLICATION_NAME are counted.
    */
   async function waitUntilBlockedBy(holderPid: number, expected: number, settled: () => number, total: number) {
     const deadline = Date.now() + SYNC_DEADLINE_MS;
     for (;;) {
-      const [{ n }] = countRowsSchema.parse(
-        await db.$queryRaw(
-          Prisma.sql`SELECT count(*)::int AS n FROM pg_stat_activity WHERE ${holderPid}::int = ANY(pg_blocking_pids(pid))`,
-        ),
+      const chain = chainRowsSchema.parse(
+        await db.$queryRaw(Prisma.sql`
+          WITH RECURSIVE chain(pid) AS (
+            SELECT a.pid FROM pg_stat_activity a
+            WHERE ${holderPid}::int = ANY(pg_blocking_pids(a.pid))
+            UNION
+            SELECT a.pid FROM pg_stat_activity a
+            JOIN chain c ON c.pid = ANY(pg_blocking_pids(a.pid))
+          )
+          SELECT a.pid,
+                 (a.application_name = ${COMPETITOR_APPLICATION_NAME}) AS competitor,
+                 a.wait_event_type,
+                 a.wait_event,
+                 pg_blocking_pids(a.pid) AS blockers
+          FROM chain c
+          JOIN pg_stat_activity a ON a.pid = c.pid
+          ORDER BY a.pid
+        `),
       );
+      const n = chain.filter((row) => row.competitor).length;
       if (n >= expected) return;
       if (settled() === total) {
         throw new Error(`Competitors finished without waiting on the holder's locks (waiting: ${n}, expected: ${expected}).`);
       }
       if (Date.now() > deadline) {
-        throw new Error(`Timed out: ${n} transaction(s) waiting on the holder's locks, expected ${expected}.`);
+        const detail =
+          chain
+            .map(
+              (row) =>
+                `pid ${row.pid}${row.competitor ? " (competitor)" : ""} waiting on ${row.wait_event_type ?? "?"}/${row.wait_event ?? "?"}, blocked by [${row.blockers.join(", ")}]`,
+            )
+            .join("; ") || "no backends";
+        throw new Error(
+          `Timed out: ${n} competitor transaction(s) in holder ${holderPid}'s lock-wait chain, expected ${expected}. Chain: ${detail}.`,
+        );
       }
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
@@ -654,8 +712,8 @@ describe.skipIf(!testDatabaseUrl)("loan requests (test database)", () => {
         const second = await pendingRequest(cara, "2030-06-11", "2030-06-13");
 
         const results = await raceAgainstHolder(lockItemForUpdate(drill.id), [
-          () => approveLoanRequest(lena, { communityId: alpha.id, requestId: first.id }, getClient),
-          () => approveLoanRequest(lena, { communityId: alpha.id, requestId: second.id }, getClient),
+          () => approveLoanRequest(lena, { communityId: alpha.id, requestId: first.id }, competitorClient),
+          () => approveLoanRequest(lena, { communityId: alpha.id, requestId: second.id }, competitorClient),
         ]);
 
         expect([...results].sort()).toEqual(["approved", "unavailable"]);
@@ -672,8 +730,8 @@ describe.skipIf(!testDatabaseUrl)("loan requests (test database)", () => {
         const request = await pendingRequest(bob, "2030-06-10", "2030-06-12");
 
         const results = await raceAgainstHolder(lockItemForUpdate(drill.id), [
-          () => approveLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, getClient),
-          () => approveLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, getClient),
+          () => approveLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, competitorClient),
+          () => approveLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, competitorClient),
         ]);
 
         expect([...results].sort()).toEqual(["approved", "not_found"]);
@@ -690,8 +748,8 @@ describe.skipIf(!testDatabaseUrl)("loan requests (test database)", () => {
         const { notifier, calls } = recordingNotifier();
 
         const results = await raceAgainstHolder<string>(lockItemForUpdate(drill.id), [
-          () => approveLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, getClient),
-          () => declineLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, notifier, getClient),
+          () => approveLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, competitorClient),
+          () => declineLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, notifier, competitorClient),
         ]);
 
         const sorted = [...results].sort();
@@ -737,7 +795,7 @@ describe.skipIf(!testDatabaseUrl)("loan requests (test database)", () => {
               createLoanRequest(
                 cara,
                 { communityId: alpha.id, itemId: drill.id, range: range("2030-06-12", "2030-06-14") },
-                getClient,
+                competitorClient,
               ),
           ],
         );
@@ -769,7 +827,7 @@ describe.skipIf(!testDatabaseUrl)("loan requests (test database)", () => {
             `);
             await tx.availability.create({ data: { itemId: drill.id, startDate: d("2030-06-11"), endDate: d("2030-06-11") } });
           },
-          [() => approveLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, getClient)],
+          [() => approveLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, competitorClient)],
         );
 
         expect(results).toEqual(["unavailable"]);
@@ -791,7 +849,7 @@ describe.skipIf(!testDatabaseUrl)("loan requests (test database)", () => {
           async (tx) => {
             await tx.membership.delete({ where: { userId_communityId: { userId: leaver().id, communityId: alpha.id } } });
           },
-          [() => approveLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, getClient)],
+          [() => approveLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, competitorClient)],
         );
 
         expect(results).toEqual(["not_found"]);
