@@ -17,22 +17,54 @@ export type DayRange = { startDate: Date; endDate: Date };
  */
 export type LoanRequestDecision = "ok" | "own_item" | "unavailable";
 
-/** RED placeholder (cycle 1): always reports no overlap. */
-export function rangesOverlap(_a: DayRange, _b: DayRange): boolean {
-  return false;
+/**
+ * Throws a RangeError for an invalid Date or a start after the end. Callers
+ * validate input first, so either one is a programming or data error, not a
+ * user mistake.
+ */
+function assertValidRange(range: DayRange): void {
+  const start = range.startDate.getTime();
+  const end = range.endDate.getTime();
+  if (Number.isNaN(start) || Number.isNaN(end)) {
+    throw new RangeError("Invalid Date in day range");
+  }
+  if (start > end) {
+    throw new RangeError("Day range starts after it ends");
+  }
 }
 
-/** RED placeholder (cycle 1): always reports no conflict. */
-export function hasConflict(_range: DayRange, _unavailable: readonly DayRange[]): boolean {
-  return false;
+/**
+ * Whether two inclusive day ranges share at least one day:
+ * `a.start ≤ b.end && b.start ≤ a.end`. A range ending on the day another
+ * starts overlaps it; adjacent days don't. Dates are compared by value.
+ */
+export function rangesOverlap(a: DayRange, b: DayRange): boolean {
+  assertValidRange(a);
+  assertValidRange(b);
+  return a.startDate.getTime() <= b.endDate.getTime() && b.startDate.getTime() <= a.endDate.getTime();
 }
 
-/** RED placeholder (cycle 1): always allows the request. */
-export function decideLoanRequest(_input: {
+/** Whether `range` overlaps any of the `unavailable` ranges. */
+export function hasConflict(range: DayRange, unavailable: readonly DayRange[]): boolean {
+  return unavailable.some((blocked) => rangesOverlap(range, blocked));
+}
+
+/**
+ * Decides whether a loan request may be created.
+ *
+ * Ownership is checked first, so an owner requesting their own item gets
+ * `own_item` whatever the dates are. Otherwise the request is `unavailable`
+ * when it overlaps any blocked range or reserved loan, and `ok` when it
+ * doesn't.
+ */
+export function decideLoanRequest(input: {
   requesterId: string;
   ownerId: string;
   range: DayRange;
   unavailable: readonly DayRange[];
 }): LoanRequestDecision {
-  return "ok";
+  if (input.requesterId === input.ownerId) {
+    return "own_item";
+  }
+  return hasConflict(input.range, input.unavailable) ? "unavailable" : "ok";
 }
