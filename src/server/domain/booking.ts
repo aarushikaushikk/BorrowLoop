@@ -22,7 +22,7 @@ export type LoanRequestDecision = "ok" | "own_item" | "unavailable";
  * validate input first, so either one is a programming or data error, not a
  * user mistake.
  */
-function assertValidRange(range: DayRange): void {
+export function assertValidDayRange(range: DayRange): void {
   const start = range.startDate.getTime();
   const end = range.endDate.getTime();
   if (Number.isNaN(start) || Number.isNaN(end)) {
@@ -39,23 +39,28 @@ function assertValidRange(range: DayRange): void {
  * starts overlaps it; adjacent days don't. Dates are compared by value.
  */
 export function rangesOverlap(a: DayRange, b: DayRange): boolean {
-  assertValidRange(a);
-  assertValidRange(b);
+  assertValidDayRange(a);
+  assertValidDayRange(b);
   return a.startDate.getTime() <= b.endDate.getTime() && b.startDate.getTime() <= a.endDate.getTime();
 }
 
-/** Whether `range` overlaps any of the `unavailable` ranges. */
+/**
+ * Whether `range` overlaps any of the `unavailable` ranges. `range` is
+ * validated first, even when there is nothing to compare it against.
+ */
 export function hasConflict(range: DayRange, unavailable: readonly DayRange[]): boolean {
+  assertValidDayRange(range);
   return unavailable.some((blocked) => rangesOverlap(range, blocked));
 }
 
 /**
  * Decides whether a loan request may be created.
  *
- * Ownership is checked first, so an owner requesting their own item gets
- * `own_item` whatever the dates are. Otherwise the request is `unavailable`
- * when it overlaps any blocked range or reserved loan, and `ok` when it
- * doesn't.
+ * The range is validated first (a RangeError for an invalid one, whoever is
+ * asking). Then ownership is checked, so an owner requesting their own item
+ * gets `own_item` whatever the dates are. Otherwise the request is
+ * `unavailable` when it overlaps any blocked range or reserved loan, and `ok`
+ * when it doesn't.
  */
 export function decideLoanRequest(input: {
   requesterId: string;
@@ -63,6 +68,7 @@ export function decideLoanRequest(input: {
   range: DayRange;
   unavailable: readonly DayRange[];
 }): LoanRequestDecision {
+  assertValidDayRange(input.range);
   if (input.requesterId === input.ownerId) {
     return "own_item";
   }
