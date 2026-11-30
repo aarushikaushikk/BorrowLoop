@@ -2,9 +2,11 @@
 
 import { refresh } from "next/cache";
 import { COMMUNITIES_PATH } from "@/lib/auth/routes";
-import { parseReviewLoanRequest, type LoanRequestField } from "@/lib/validation/loan-request";
+import { todayUtc, toDbDate } from "@/lib/dates/calendar-date";
+import { itemIdSchema } from "@/lib/validation/availability";
+import { parseLoanRequestDates, parseReviewLoanRequest, type LoanRequestField } from "@/lib/validation/loan-request";
 import { getCommunityAccess } from "@/server/auth/community-access";
-import { approveLoanRequest, declineLoanRequest } from "@/server/dal/loan-requests";
+import { approveLoanRequest, createLoanRequest, declineLoanRequest } from "@/server/dal/loan-requests";
 import { incompleteNoopLoanRequestNotifier } from "@/server/notifications/loan-request-notifier";
 
 /** The result shown by a pending request's "Approve" button. */
@@ -25,9 +27,75 @@ export type RequestLoanState =
   | { status: "error"; message: string; fieldErrors?: Partial<Record<LoanRequestField, string>> }
   | { status: "requested" };
 
-/** RED placeholder (cycle 4): does nothing and stays idle. */
-export async function requestLoanAction(_previousState: RequestLoanState, _formData: FormData): Promise<RequestLoanState> {
-  return { status: "idle" };
+const REQUEST_FAILED_MESSAGE = "We couldn't send that request. Refresh the page and try again.";
+const REQUEST_OWN_ITEM_MESSAGE = "You can't borrow your own item.";
+const REQUEST_UNAVAILABLE_MESSAGE = "Those dates aren't available. Choose different dates.";
+const FIX_FIELDS_MESSAGE = "Please fix the highlighted fields.";
+
+/**
+ * Sends a loan request from the signed-in member for an item in their
+ * community (US-5 AC1, AC4).
+ *
+ * Server Actions are public POST endpoints, so this checks everything itself:
+ * 1. Session and membership through the US-1 guard, outside any try/catch so
+ *    its sign-in redirect propagates. Only `communityId` is read for it.
+ * 2. `itemId` (US-3's schema) and the two dates are validated, against today's
+ *    UTC date. No other field is read: the borrower is the session user and
+ *    the community is the one the guard authorized.
+ * 3. The data layer locks the item, re-checks membership and availability in
+ *    one transaction, and refuses the owner's own item.
+ * Own-item and unavailable dates get their own messages; everything else,
+ * including thrown errors, gets one generic message. `refresh()` runs once,
+ * only after the request is created. Nobody is notified (no delivery exists).
+ */
+export async function requestLoanAction(_previousState: RequestLoanState, formData: FormData): Promise<RequestLoanState> {
+  const { user, access } = await getCommunityAccess({
+    params: { communityId: formData.get("communityId") },
+    level: "member",
+    callbackPath: COMMUNITIES_PATH,
+  });
+  if (access.decision !== "allow") {
+    return { status: "error", message: REQUEST_FAILED_MESSAGE };
+  }
+
+  const itemId = itemIdSchema.safeParse(formData.get("itemId"));
+  if (!itemId.success) {
+    return { status: "error", message: REQUEST_FAILED_MESSAGE };
+  }
+
+  const dates = parseLoanRequestDates(
+    { startDate: formData.get("startDate"), endDate: formData.get("endDate") },
+    todayUtc(new Date()),
+  );
+  if (!dates.ok) {
+    return { status: "error", message: FIX_FIELDS_MESSAGE, fieldErrors: dates.fieldErrors };
+  }
+
+  let result: Awaited<ReturnType<typeof createLoanRequest>>;
+  try {
+    result = await createLoanRequest(
+      { id: user.id },
+      {
+        communityId: access.communityId,
+        itemId: itemId.data,
+        range: { startDate: toDbDate(dates.value.startDate), endDate: toDbDate(dates.value.endDate) },
+      },
+    );
+  } catch {
+    return { status: "error", message: REQUEST_FAILED_MESSAGE };
+  }
+  if (result === "own_item") {
+    return { status: "error", message: REQUEST_OWN_ITEM_MESSAGE };
+  }
+  if (result === "unavailable") {
+    return { status: "error", message: REQUEST_UNAVAILABLE_MESSAGE };
+  }
+  if (result === "not_found") {
+    return { status: "error", message: REQUEST_FAILED_MESSAGE };
+  }
+
+  refresh();
+  return { status: "requested" };
 }
 
 const APPROVE_FAILED_MESSAGE = "We couldn't approve that request. Refresh the page and try again.";
