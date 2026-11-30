@@ -254,7 +254,11 @@ describe("ItemDetailContent (US-5): borrower view", () => {
     const html = await renderFor();
 
     expect(html).not.toMatch(/id="pending-requests-heading"/);
-    expect(text(html)).not.toMatch(/Approve|Decline/);
+    // Word boundaries: the borrower's own status labels "Approved" and
+    // "Declined" are expected; Approve/Decline controls (including their
+    // screen-reader text "Approve request …") are not.
+    expect(text(html)).not.toMatch(/\b(Approve|Decline)\b/);
+    expect(tags(html, "button")).toHaveLength(1); // the request form's submit button only
     expect(tags(html, "input").filter((input) => input.name === "requestId")).toEqual([]);
   });
 });
