@@ -4,7 +4,7 @@ Each version entry records what changed, why, and the evidence behind it. The ac
 
 ## v2 (2026-11-28, Issue #13)
 
-**Status:** active. The second real demonstration is **pending**. v2 hasn't been run on an issue yet, and no v2 execution evidence exists. The human will supply the annotated logs and screenshots separately.
+**Status:** active. Second real demonstration completed on US-5 (issue #11, draft PR #47). See "Evidence: second real run (v2)" below and [`logs/add-feature/`](../../../logs/add-feature/README.md).
 
 **v1 archive:** `history/v1/` holds verbatim copies of v1's `SKILL.md` (as `SKILL.v1.md`, so it doesn't register as a command) and its three templates, from commit `bbf3491`. `history/v1/README.md` lists the blob hashes. The v1 entry below planned `history/SKILL.v1.md`; the `v1/` folder was used so the templates sit beside it.
 
@@ -39,6 +39,31 @@ The invocation interface and frontmatter, the human-only Git policy, `.env*` and
 ### Not addressed in v2
 
 The optional-file probe noted under v1 ("Possible future improvement") wasn't a problem in the US-3 run, so it stays unchanged.
+
+### Evidence: second real run (v2)
+
+`/add-feature 11`, US-5 (request and approve a loan), issue #11, branch `feature/11-request-approve-loan`, draft PR #47. The session ran from 2026-11-29 to 2026-11-30 (UTC). The injected skill text matches `SKILL.md` at `9cc0cb5`. Full record: [`logs/add-feature/run-2-us5.md`](../../../logs/add-feature/run-2-us5.md).
+
+- **Dependency:** US-3 (PR #44) wasn't merged when the run started. With the human's approval, the independent work (cycles 1–3) went first. Cycle 4 followed after `main` was merged into the branch (`e665f80`). Nothing was duplicated or cherry-picked.
+- **Tests:** four TDD cycles added 224 tests. All test runs were human-executed in Windows CMD against the reused isolated WSL PostgreSQL 18.6 database, re-verified with an identity check. Claude didn't run Vitest at all.
+- **Final results** (human, CMD):
+  - full suite 1,044/1,044 across 58 files, including the database integration tests (5.92 s)
+  - loan transaction integration 51/51, with 7 concurrency scenarios; booking view integration 12/12
+  - coverage, within the configured `include` scope: statements 97.60%, branches 96.50%, functions 98.08%, lines 97.69%
+  - TypeScript, ESLint and the build passed. GitHub CI (lint, type-check, build) passed. CI runs no tests.
+- **Defects found and corrected:**
+  - **Concurrency sync helper (cycle 2):** it counted only direct lock waiters. Fixed in a separate test-only commit, `ae77110`. The diagnosis wasn't conclusively proven, and the fix wasn't re-run against the RED placeholders.
+  - **Two borrower-view test corrections (cycle 4):** approved, and committed separately as `ac04785`.
+  - **Production defect (cycle 4):** the shared US-3 date schema needed a `note` key. Fixed in `fa09c41`.
+- **Correction to that run's final report:** it said cycle 3 GREEN results weren't provided. The human reports 31/31 targeted and 726/726 full. That figure isn't in the session record.
+- **Not complete:**
+  - AC3 borrower notification is **BLOCKED** (D16). The notifier interface and its no-op don't deliver anything.
+  - Manual browser verification was **NOT RUN**, deferred by the human.
+  - No human C.L.E.A.R. review is recorded.
+
+**v2 instructions exercised:** most of the v2 changes were used in this run. The exceptions are a runner suite-load failure, the no-Docker fallback and unit-only mode, which didn't come up. The table in [run 2 §7](../../../logs/add-feature/run-2-us5.md#7-how-the-v2-changes-were-exercised) lists each instruction with its evidence.
+
+**Observations recorded, no skill change made:** a contradictory RED assertion and a production defect in new pure code both surfaced only in human-run GREEN results. The human also re-sent earlier messages, which the tree check handled safely.
 
 ## v1 (2026-11-26, Issue #13)
 
