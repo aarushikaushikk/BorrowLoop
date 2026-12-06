@@ -37,7 +37,9 @@ function adminScope(user: AuthenticatedUser, communityId: string) {
  * - Scoped in the query: the community must have an ADMIN membership for
  *   `user.id` (from the session), so a non-admin, or an admin of another
  *   community, simply matches nothing.
- * - Ordered by `submittedAt`, then `id`, so the order is stable.
+ * - Ordered by `submittedAt`, then `id`, so the order is stable. A listing
+ *   with no `submittedAt` predates the column, so it has waited longest and
+ *   comes first.
  * - Selects the owner's name only, never the email, and the cover photo
  *   (position 0), or `null` when there is none.
  * - `submittedAt` falls back to `updatedAt` if it's ever missing, the same
@@ -50,7 +52,7 @@ export async function listPendingListings(
 ): Promise<PendingListing[]> {
   const rows = await getClient().item.findMany({
     where: adminScope(user, communityId),
-    orderBy: [{ submittedAt: "asc" }, { id: "asc" }],
+    orderBy: [{ submittedAt: { sort: "asc", nulls: "first" } }, { id: "asc" }],
     select: {
       id: true,
       title: true,
