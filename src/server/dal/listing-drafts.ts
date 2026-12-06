@@ -84,7 +84,8 @@ export async function createDraftListing(
  *   user's draft, a draft that's already submitted, and a removed member all
  *   simply match nothing, so `updateMany` reports a count of 0.
  * - The status is always PENDING_REVIEW, never from input or the stored
- *   flagReason, and only the four edited fields plus that status are written.
+ *   flagReason. Only the four edited fields, that status, and `submittedAt`
+ *   (the server's current time, which starts the review wait) are written.
  */
 export async function submitDraftListing(
   user: AuthenticatedUser,
@@ -104,6 +105,7 @@ export async function submitDraftListing(
       category: input.category,
       condition: input.condition,
       status: ItemStatus.PENDING_REVIEW,
+      submittedAt: new Date(),
     },
   });
   return count === 0 ? "not_found" : "submitted";

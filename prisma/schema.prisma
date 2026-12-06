@@ -81,7 +81,8 @@ model User {
 
   accounts        Account[]
   memberships     Membership[]
-  items           Item[]
+  items           Item[]          @relation("ItemOwner")
+  itemsReviewed   Item[]          @relation("ItemReviewer")
   borrowRequests  BorrowRequest[]
   loansAsBorrower Loan[]          @relation("LoanBorrower")
   loansAsLender   Loan[]          @relation("LoanLender")
@@ -144,20 +145,30 @@ model Membership {
 }
 
 model Item {
-  id          String        @id @default(cuid())
-  ownerId     String
-  communityId String
-  title       String
-  description String
-  category    ItemCategory
-  condition   ItemCondition
-  status      ItemStatus    @default(DRAFT)
-  /// Why moderation held the listing back, if it did.
-  flagReason  String?
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
+  id           String        @id @default(cuid())
+  ownerId      String
+  communityId  String
+  title        String
+  description  String
+  category     ItemCategory
+  condition    ItemCondition
+  status       ItemStatus    @default(DRAFT)
+  /// Why moderation held the listing back, if it did. Not written by new code.
+  flagReason   String?
+  /// When the lender submitted the listing for review; the review wait time starts here.
+  submittedAt  DateTime?
+  /// The admin who approved or rejected the listing.
+  reviewedById String?
+  reviewedAt   DateTime?
+  /// Rejection reason code (see src/lib/items/review-reasons.ts).
+  reviewReason String?
+  /// Optional admin note to the lender, at most 500 characters.
+  reviewNote   String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
 
-  owner          User            @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner          User            @relation("ItemOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  reviewedBy     User?           @relation("ItemReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
   community      Community       @relation(fields: [communityId], references: [id], onDelete: Cascade)
   photos         ItemPhoto[]
   availability   Availability[]
@@ -165,7 +176,7 @@ model Item {
   loans          Loan[]
   reports        Report[]
 
-  @@index([communityId, status])
+  @@index([communityId, status, submittedAt])
   @@index([ownerId])
 }
 
