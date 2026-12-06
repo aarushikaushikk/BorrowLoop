@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState, type FormEvent, type ReactElement } from "react";
+import { startTransition, useActionState, useState, type FormEvent, type ReactElement } from "react";
 import {
   saveListingAction,
   uploadPhotoAction,
@@ -115,8 +115,16 @@ function PhotoStep({
 function DetailsStep({ communityId, draftId }: { communityId: string; draftId: string }): ReactElement {
   const [saveState, saveAction, saving] = useActionState(saveListingAction, INITIAL_SAVE_STATE);
 
-  // Controlled fields: React resets uncontrolled form fields after each action
-  // call, which would wipe the lender's edits when the server returns errors.
+  // Submitted through onSubmit rather than <form action>: React resets a form
+  // after every action call, and that reset doesn't restore controlled
+  // <select> values, so both dropdowns would fall back to their first option
+  // when the server returns errors. Without the reset, the lender's edits stay.
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    startTransition(() => saveAction(formData));
+  }
+
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState<ItemCategory | "">("");
@@ -133,7 +141,7 @@ function DetailsStep({ communityId, draftId }: { communityId: string; draftId: s
       : {};
 
   return (
-    <form action={saveAction} className="flex flex-col gap-5">
+    <form onSubmit={handleSubmit} className="flex flex-col gap-5">
       <input type="hidden" name="communityId" value={communityId} />
       <input type="hidden" name="draftId" value={draftId} />
 
