@@ -64,10 +64,13 @@ describe("listPendingListings query", () => {
     });
   });
 
-  it("orders by submittedAt ascending, then id ascending", async () => {
+  it("orders by submittedAt ascending with missing dates first (they're the oldest), then id ascending", async () => {
     await listPendingListings(ADMIN, COMMUNITY_ID, getClient);
 
-    expect(findMany.mock.calls[0]?.[0]?.orderBy).toStrictEqual([{ submittedAt: "asc" }, { id: "asc" }]);
+    expect(findMany.mock.calls[0]?.[0]?.orderBy).toStrictEqual([
+      { submittedAt: { sort: "asc", nulls: "first" } },
+      { id: "asc" },
+    ]);
   });
 
   it("selects only the owner's name, never the email", async () => {

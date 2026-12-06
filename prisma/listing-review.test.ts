@@ -161,6 +161,17 @@ describe.skipIf(!testDatabaseUrl)("listing review queue (test database)", () => 
       ]);
     });
 
+    // A pending listing with no submittedAt predates the column (the backfill
+    // should leave none), so it has waited longest and goes first.
+    it("lists a pending listing with no submittedAt first", async () => {
+      await createItem(mo, alpha, { id: `${RUN}-dated`, submittedAt: new Date("2026-12-04T09:00:00Z") });
+      await createItem(lee, alpha, { id: `${RUN}-undated`, submittedAt: null });
+
+      const queue = await listPendingListings(ann, alpha.id, getClient);
+
+      expect(queue.map((listing) => listing.id)).toStrictEqual([`${RUN}-undated`, `${RUN}-dated`]);
+    });
+
     it("never lists DRAFT, PUBLISHED or ARCHIVED items", async () => {
       const pendingId = await createItem(mo, alpha);
       await createItem(mo, alpha, { status: "DRAFT", submittedAt: null });
