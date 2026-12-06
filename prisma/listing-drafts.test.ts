@@ -4,7 +4,7 @@ import { createPrismaClient } from "../src/lib/prisma";
 
 vi.mock("server-only", () => ({}));
 
-import { createDraftListing, publishDraftListing } from "@/server/dal/listing-drafts";
+import { createDraftListing, submitDraftListing } from "@/server/dal/listing-drafts";
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 
@@ -54,12 +54,8 @@ describe.skipIf(!testDatabaseUrl)("draft listings (test database)", () => {
   }
 
   /** Creates a draft for alice in Alpha through the real data layer. */
-  async function aliceDraft(flagReason: "WEAPON" | "SAFETY_CHECK_FAILED" | null = null): Promise<string> {
-    const created = await createDraftListing(
-      alice,
-      { communityId: alpha.id, ...ORIGINAL, flagReason, photo: PHOTO },
-      getClient,
-    );
+  async function aliceDraft(): Promise<string> {
+    const created = await createDraftListing(alice, { communityId: alpha.id, ...ORIGINAL, photo: PHOTO }, getClient);
     if (created === "not_found") throw new Error("fixture: alice should be a member of Alpha");
     return created.id;
   }
@@ -124,32 +120,30 @@ describe.skipIf(!testDatabaseUrl)("draft listings (test database)", () => {
     ).resolves.toStrictEqual([{ publicId: PHOTO.publicId, position: 0 }]);
   });
 
-  it("publishes the owner's clean draft with the edited fields", async () => {
+  it("submits the owner's draft as PENDING_REVIEW with the edited fields", async () => {
     const draftId = await aliceDraft();
 
-    await expect(publishDraftListing(alice, { itemId: draftId, ...EDITED }, getClient)).resolves.toStrictEqual({
-      status: "PUBLISHED",
-    });
-    await expect(readItem(draftId)).resolves.toMatchObject({ status: "PUBLISHED", flagReason: null, ...EDITED });
+    await expect(submitDraftListing(alice, { itemId: draftId, ...EDITED }, getClient)).resolves.toBe("submitted");
+    await expect(readItem(draftId)).resolves.toMatchObject({ status: "PENDING_REVIEW", flagReason: null, ...EDITED });
   });
 
-  it("returns 'not_found' when another member of the same community tries to publish the draft, and leaves it unchanged", async () => {
+  it("returns 'not_found' when another member of the same community tries to submit the draft, and leaves it unchanged", async () => {
     const draftId = await aliceDraft();
     const before = await readItem(draftId);
 
-    await expect(publishDraftListing(bob, { itemId: draftId, ...EDITED }, getClient)).resolves.toBe("not_found");
+    await expect(submitDraftListing(bob, { itemId: draftId, ...EDITED }, getClient)).resolves.toBe("not_found");
     await expect(readItem(draftId)).resolves.toStrictEqual(before);
   });
 
-  it("returns 'not_found' for a draft that's already published, and keeps the first save", async () => {
+  it("returns 'not_found' for a draft that's already submitted, and keeps the first save", async () => {
     const draftId = await aliceDraft();
-    await publishDraftListing(alice, { itemId: draftId, ...EDITED }, getClient);
+    await submitDraftListing(alice, { itemId: draftId, ...EDITED }, getClient);
 
     const secondEdit = { ...EDITED, title: "Second attempt" };
-    await expect(publishDraftListing(alice, { itemId: draftId, ...secondEdit }, getClient)).resolves.toBe(
+    await expect(submitDraftListing(alice, { itemId: draftId, ...secondEdit }, getClient)).resolves.toBe(
       "not_found",
     );
-    await expect(readItem(draftId)).resolves.toMatchObject({ status: "PUBLISHED", title: EDITED.title });
+    await expect(readItem(draftId)).resolves.toMatchObject({ status: "PENDING_REVIEW", title: EDITED.title });
   });
 
   it("returns 'not_found' when the owner has been removed from the community, and leaves the draft unchanged", async () => {
@@ -157,26 +151,14 @@ describe.skipIf(!testDatabaseUrl)("draft listings (test database)", () => {
     const before = await readItem(draftId);
     await db.membership.delete({ where: { userId_communityId: { userId: alice.id, communityId: alpha.id } } });
 
-    await expect(publishDraftListing(alice, { itemId: draftId, ...EDITED }, getClient)).resolves.toBe("not_found");
+    await expect(submitDraftListing(alice, { itemId: draftId, ...EDITED }, getClient)).resolves.toBe("not_found");
     await expect(readItem(draftId)).resolves.toStrictEqual(before);
   });
-
-  it.each(["WEAPON", "SAFETY_CHECK_FAILED"] as const)(
-    "holds a draft flagged %s for review even though the form carries no flag, and keeps the flag",
-    async (flagReason) => {
-      const draftId = await aliceDraft(flagReason);
-
-      await expect(publishDraftListing(alice, { itemId: draftId, ...EDITED }, getClient)).resolves.toStrictEqual({
-        status: "PENDING_REVIEW",
-      });
-      await expect(readItem(draftId)).resolves.toMatchObject({ status: "PENDING_REVIEW", flagReason, ...EDITED });
-    },
-  );
 
   it("returns 'not_found' and writes no rows when a non-member tries to create a draft", async () => {
     const result = await createDraftListing(
       carol,
-      { communityId: alpha.id, ...ORIGINAL, flagReason: null, photo: PHOTO },
+      { communityId: alpha.id, ...ORIGINAL, photo: PHOTO },
       getClient,
     );
 

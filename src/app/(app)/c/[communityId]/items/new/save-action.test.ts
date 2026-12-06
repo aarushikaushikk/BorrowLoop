@@ -2,34 +2,32 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ItemCategory, ItemCondition, ItemStatus } from "@/generated/prisma/enums";
 import { DESCRIPTION_MAX, TITLE_MAX } from "@/lib/validation/listing";
 import type { CommunityAccessResult } from "@/server/auth/guards";
-import type { PublishDraftInput, PublishDraftResult } from "@/server/dal/listing-drafts";
-import type { ModeratedListingStatus } from "@/server/domain/listing-moderation";
+import type { SubmitDraftInput } from "@/server/dal/listing-drafts";
 
-const { getCommunityAccessMock, publishDraftListingMock } = vi.hoisted(() => ({
+const { getCommunityAccessMock, submitDraftListingMock } = vi.hoisted(() => ({
   getCommunityAccessMock: vi.fn<
     (input: { params: unknown; level: "member" | "admin"; callbackPath: string }) => Promise<{
       user: { id: string; name: string | null; image: string | null };
       access: CommunityAccessResult;
     }>
   >(),
-  publishDraftListingMock: vi.fn<(user: { id: string }, input: PublishDraftInput) => Promise<PublishDraftResult>>(),
+  submitDraftListingMock: vi.fn<(user: { id: string }, input: SubmitDraftInput) => Promise<"submitted" | "not_found">>(),
 }));
 
 vi.mock("server-only", () => ({}));
 // The existing US-1 guard: session (requireUser) plus membership check.
 vi.mock("@/server/auth/community-access", () => ({ getCommunityAccess: getCommunityAccessMock }));
 vi.mock("@/server/dal/listing-drafts", () => ({
-  publishDraftListing: publishDraftListingMock,
+  submitDraftListing: submitDraftListingMock,
   createDraftListing: vi.fn(),
 }));
-// Used only by the analyze action in the same file; stubbed so nothing real loads.
+// Used only by the upload action in the same file; stubbed so nothing real loads.
 vi.mock("@/lib/cloudinary", () => ({ uploadImage: vi.fn() }));
-vi.mock("@/server/ai/listing-suggestion", () => ({ suggestListing: vi.fn() }));
 
 import { saveListingAction, type SaveListingState } from "./actions";
 
-// US-2 save step: the lender's edits are saved to their own draft, and the
-// listing is published or held according to the flag stored on the draft.
+// US-2 save step (AC3): the lender's edits are saved to their own draft, and
+// every saved listing is held for admin review.
 
 const SESSION_USER = { id: "session-user-id", name: "Member", image: null };
 const COMMUNITY_ID = "clx0community0001";
@@ -37,7 +35,7 @@ const DRAFT_ID = "clx0draft000001";
 const IDLE: SaveListingState = { status: "idle" };
 const GENERIC_ERROR = { status: "error", message: "We couldn't save your listing. Refresh the page and try again." };
 
-/** What the lender typed. Deliberately different from anything Claude suggested. */
+/** What the lender typed into the details step. */
 const EDITED = {
   title: "Bosch cordless drill",
   description: "My own description, with spare bits.",
@@ -57,13 +55,13 @@ function validFields(): Record<string, string | Blob> {
 
 beforeEach(() => {
   getCommunityAccessMock.mockReset();
-  publishDraftListingMock.mockReset();
+  submitDraftListingMock.mockReset();
 
   getCommunityAccessMock.mockResolvedValue({
     user: SESSION_USER,
     access: { decision: "allow", communityId: COMMUNITY_ID },
   });
-  publishDraftListingMock.mockResolvedValue({ status: ItemStatus.PUBLISHED });
+  submitDraftListingMock.mockResolvedValue("submitted");
 });
 
 describe("saveListingAction access", () => {
@@ -72,14 +70,14 @@ describe("saveListingAction access", () => {
 
     await expect(saveListingAction(IDLE, form(validFields()))).rejects.toThrow("NEXT_REDIRECT");
     expect(getCommunityAccessMock).toHaveBeenCalledTimes(1);
-    expect(publishDraftListingMock).not.toHaveBeenCalled();
+    expect(submitDraftListingMock).not.toHaveBeenCalled();
   });
 
   it("returns the generic error for a non-member and doesn't save anything", async () => {
     getCommunityAccessMock.mockResolvedValue({ user: SESSION_USER, access: { decision: "not_found" } });
 
     await expect(saveListingAction(IDLE, form(validFields()))).resolves.toStrictEqual(GENERIC_ERROR);
-    expect(publishDraftListingMock).not.toHaveBeenCalled();
+    expect(submitDraftListingMock).not.toHaveBeenCalled();
   });
 
   it("checks membership through the US-1 guard with only the submitted communityId", async () => {
@@ -91,15 +89,15 @@ describe("saveListingAction access", () => {
   });
 });
 
-describe("saveListingAction data passed to publishDraftListing", () => {
+describe("saveListingAction data passed to submitDraftListing", () => {
   it("passes the session user, the draftId, and the lender's trimmed form values", async () => {
     await saveListingAction(
       IDLE,
       form({ ...validFields(), title: "  Bosch cordless drill \n", description: "\tMy own description, with spare bits.  " }),
     );
 
-    expect(publishDraftListingMock).toHaveBeenCalledTimes(1);
-    expect(publishDraftListingMock).toHaveBeenCalledWith({ id: SESSION_USER.id }, { itemId: DRAFT_ID, ...EDITED });
+    expect(submitDraftListingMock).toHaveBeenCalledTimes(1);
+    expect(submitDraftListingMock).toHaveBeenCalledWith({ id: SESSION_USER.id }, { itemId: DRAFT_ID, ...EDITED });
   });
 
   it("ignores extra form fields named status, flagReason, ownerId and communityId", async () => {
@@ -112,8 +110,8 @@ describe("saveListingAction data passed to publishDraftListing", () => {
 
     await saveListingAction(IDLE, tampered);
 
-    expect(publishDraftListingMock).toHaveBeenCalledTimes(1);
-    const input = publishDraftListingMock.mock.calls[0]?.[1];
+    expect(submitDraftListingMock).toHaveBeenCalledTimes(1);
+    const input = submitDraftListingMock.mock.calls[0]?.[1];
     expect(input).toStrictEqual({ itemId: DRAFT_ID, ...EDITED });
     for (const key of ["status", "flagReason", "ownerId", "communityId"]) {
       expect(input).not.toHaveProperty(key);
@@ -137,7 +135,7 @@ describe("saveListingAction field validation", () => {
     const state = await saveListingAction(IDLE, form({ ...validFields(), ...overrides }));
 
     expect(state).toMatchObject({ status: "error", fieldErrors: { [field]: expect.any(String) } });
-    expect(publishDraftListingMock).not.toHaveBeenCalled();
+    expect(submitDraftListingMock).not.toHaveBeenCalled();
   });
 
   it("returns a field error for a missing draftId and doesn't save", async () => {
@@ -147,28 +145,25 @@ describe("saveListingAction field validation", () => {
     const state = await saveListingAction(IDLE, form(fields));
 
     expect(state).toMatchObject({ status: "error", fieldErrors: { draftId: expect.any(String) } });
-    expect(publishDraftListingMock).not.toHaveBeenCalled();
+    expect(submitDraftListingMock).not.toHaveBeenCalled();
   });
 });
 
 describe("saveListingAction results", () => {
-  it.each<[string, ModeratedListingStatus, string]>([
-    ["published", ItemStatus.PUBLISHED, "published"],
-    ["held for review", ItemStatus.PENDING_REVIEW, "pending_review"],
-  ])("tells the lender the listing was %s, without saying why", async (_label, status, outcome) => {
-    publishDraftListingMock.mockResolvedValue({ status });
+  it("returns saved (awaiting review) when the draft is submitted", async () => {
+    submitDraftListingMock.mockResolvedValue("submitted");
 
-    await expect(saveListingAction(IDLE, form(validFields()))).resolves.toStrictEqual({ status: "saved", outcome });
+    await expect(saveListingAction(IDLE, form(validFields()))).resolves.toEqual({ status: "saved" });
   });
 
   it("returns the generic error for 'not_found', without saying whether the draft exists", async () => {
-    publishDraftListingMock.mockResolvedValue("not_found");
+    submitDraftListingMock.mockResolvedValue("not_found");
 
     await expect(saveListingAction(IDLE, form(validFields()))).resolves.toStrictEqual(GENERIC_ERROR);
   });
 
   it("hides database errors behind the same generic message", async () => {
-    publishDraftListingMock.mockRejectedValue(new Error('connect ECONNREFUSED 10.0.0.5:5432 password="secret"'));
+    submitDraftListingMock.mockRejectedValue(new Error('connect ECONNREFUSED 10.0.0.5:5432 password="secret"'));
 
     const state = await saveListingAction(IDLE, form(validFields()));
 
