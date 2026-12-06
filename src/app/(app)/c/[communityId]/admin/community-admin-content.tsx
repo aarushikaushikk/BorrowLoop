@@ -154,13 +154,13 @@ function PendingListingCard({
               </span>
             ) : null}
           </div>
-          <p className="text-sm text-zinc-600 dark:text-zinc-400">
-            {ITEM_CATEGORY_LABELS[listing.category]} · {ITEM_CONDITION_LABELS[listing.condition]}
-          </p>
-          <p className="text-sm text-zinc-600 dark:text-zinc-400">Listed by {listing.ownerName ?? "A member"}</p>
-          <p className="text-sm text-zinc-600 dark:text-zinc-400">
-            {waitingText(hoursWaiting(listing.submittedAt, now))}
-          </p>
+          <div className="flex flex-col gap-1 text-sm text-zinc-600 dark:text-zinc-400">
+            <p>
+              {ITEM_CATEGORY_LABELS[listing.category]} · {ITEM_CONDITION_LABELS[listing.condition]}
+            </p>
+            <p>Listed by {listing.ownerName ?? "A member"}</p>
+            <p>{waitingText(hoursWaiting(listing.submittedAt, now))}</p>
+          </div>
           <p className="mt-2 whitespace-pre-line text-sm">{listing.description}</p>
         </div>
       </div>

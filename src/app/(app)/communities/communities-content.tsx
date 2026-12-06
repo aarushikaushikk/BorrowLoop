@@ -109,6 +109,10 @@ function JoinableCommunityCard({ community }: { community: JoinableCommunity }):
   );
 }
 
+/** The text links at the bottom of a community card. */
+const cardLinkClass =
+  "text-sm font-medium text-emerald-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:text-emerald-400";
+
 /**
  * One community the user belongs to, linking to its member-only page, and to
  * its review queue when the user is an admin there. The links only use the
@@ -135,20 +139,16 @@ function CommunityCard({ community }: { community: UserCommunity }): ReactElemen
       {community.description ? (
         <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">{community.description}</p>
       ) : null}
-      <Link
-        href={`/c/${community.id}`}
-        className="mt-3 inline-block text-sm font-medium text-emerald-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:text-emerald-400"
-      >
-        View listings →
-      </Link>
-      {community.role === "ADMIN" ? (
-        <Link
-          href={`/c/${community.id}/admin`}
-          className="mt-3 ml-4 inline-block text-sm font-medium text-emerald-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:text-emerald-400"
-        >
-          Review listings
+      <div className="mt-3 flex flex-wrap gap-4">
+        <Link href={`/c/${community.id}`} className={cardLinkClass}>
+          View listings →
         </Link>
-      ) : null}
+        {community.role === "ADMIN" ? (
+          <Link href={`/c/${community.id}/admin`} className={cardLinkClass}>
+            Review listings
+          </Link>
+        ) : null}
+      </div>
     </li>
   );
 }
