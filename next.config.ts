@@ -8,7 +8,9 @@ import type { NextConfig } from "next";
 // fetching of arbitrary URLs (SSRF). Port and query string are pinned to ""
 // because leaving them out would allow any value. If the cloud name isn't set,
 // no remote pattern is added and the build still succeeds; remote photos then
-// fail to load instead of widening the pattern.
+// fail to load instead of widening the pattern. Redirects aren't followed
+// (maximumRedirects: 0): Next doesn't re-check a redirect's target against
+// remotePatterns, so following one could reach a host we never allowed.
 const cloudinaryCloudName = process.env.CLOUDINARY_CLOUD_NAME;
 
 const nextConfig: NextConfig = {
@@ -16,6 +18,7 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   images: {
+    maximumRedirects: 0,
     remotePatterns: cloudinaryCloudName
       ? [
           {

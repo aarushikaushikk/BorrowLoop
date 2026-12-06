@@ -145,7 +145,7 @@ BorrowLoop holds personal data (names, emails, photos), private messages, loan h
 
 - Install dependencies only when a human asks. Prefer well-maintained packages, and review `npm audit` output when dependencies change.
 - Changes to `next.config.ts` (for example, `authInterrupts` or `serverActions.bodySizeLimit`) need human approval and a note on their security impact.
-- **`images.remotePatterns` (approved by Aarushi 2026-12-06, US-2):** `next/image` may load only `https://res.cloudinary.com/<CLOUDINARY_CLOUD_NAME>/image/upload/**`, with port and query string pinned to empty. Photo URLs come from `ItemPhoto.url`, written by our upload code and never typed by users, so this doesn't open server-side fetching of arbitrary URLs (SSRF). Without the cloud name set, no remote pattern is added.
+- **`images.remotePatterns` (approved by Aarushi 2026-12-06, US-2):** `next/image` may load only `https://res.cloudinary.com/<CLOUDINARY_CLOUD_NAME>/image/upload/**`, with port and query string pinned to empty. Photo URLs come from `ItemPhoto.url`, written by our upload code and never typed by users, so this doesn't open server-side fetching of arbitrary URLs (SSRF). Without the cloud name set, no remote pattern is added. `images.maximumRedirects: 0`, because Next doesn't re-check a redirect's target against the patterns.
 - Consider security headers and a Content Security Policy (`node_modules/next/dist/docs/01-app/02-guides/content-security-policy.md`). ⚠ Needs team decision.
 
 ---
