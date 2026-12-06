@@ -68,6 +68,7 @@ describe.skipIf(!testDatabaseUrl)("draft listings (test database)", () => {
         communityId: true,
         status: true,
         flagReason: true,
+        submittedAt: true,
         title: true,
         description: true,
         category: true,
@@ -113,6 +114,7 @@ describe.skipIf(!testDatabaseUrl)("draft listings (test database)", () => {
       communityId: alpha.id,
       status: "DRAFT",
       flagReason: null,
+      submittedAt: null,
       ...ORIGINAL,
     });
     await expect(
@@ -124,7 +126,9 @@ describe.skipIf(!testDatabaseUrl)("draft listings (test database)", () => {
     const draftId = await aliceDraft();
 
     await expect(submitDraftListing(alice, { itemId: draftId, ...EDITED }, getClient)).resolves.toBe("submitted");
-    await expect(readItem(draftId)).resolves.toMatchObject({ status: "PENDING_REVIEW", flagReason: null, ...EDITED });
+    const item = await readItem(draftId);
+    expect(item).toMatchObject({ status: "PENDING_REVIEW", flagReason: null, ...EDITED });
+    expect(item.submittedAt).toBeInstanceOf(Date);
   });
 
   it("returns 'not_found' when another member of the same community tries to submit the draft, and leaves it unchanged", async () => {

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { ItemCategory, ItemCondition, ItemStatus } from "@/generated/prisma/enums";
 
@@ -159,6 +159,17 @@ describe("createDraftListing", () => {
 });
 
 describe("submitDraftListing", () => {
+  const NOW = new Date("2026-12-06T10:00:00Z");
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("scopes the update to the draft id, the session user as owner, DRAFT status, and their membership", async () => {
     await submitDraftListing(SESSION_USER, EDITED, getClient);
 
@@ -166,7 +177,7 @@ describe("submitDraftListing", () => {
     expect(updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: DRAFT_SCOPE }));
   });
 
-  it("writes the lender's edited fields and PENDING_REVIEW, and nothing else from the input", async () => {
+  it("writes the lender's edited fields, PENDING_REVIEW and submittedAt, and nothing else from the input", async () => {
     // Fields the form must never be able to set.
     const tampered = {
       ...EDITED,
@@ -185,7 +196,18 @@ describe("submitDraftListing", () => {
       category: EDITED.category,
       condition: EDITED.condition,
       status: ItemStatus.PENDING_REVIEW,
+      submittedAt: NOW,
     });
+  });
+
+  it("stamps submittedAt with the current time", async () => {
+    await submitDraftListing(SESSION_USER, EDITED, getClient);
+
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ submittedAt: new Date("2026-12-06T10:00:00Z") }),
+      }),
+    );
   });
 
   it("always writes PENDING_REVIEW, whatever flagReason is stored", async () => {
