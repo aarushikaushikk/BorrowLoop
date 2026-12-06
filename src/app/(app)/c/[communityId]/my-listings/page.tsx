@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Suspense } from "react";
+import { CommunitySubpageLink } from "@/app/(app)/c/[communityId]/community-subpage-link";
 import { MyListingsContent } from "@/app/(app)/c/[communityId]/my-listings/my-listings-content";
 
 export const metadata: Metadata = {
@@ -11,12 +11,10 @@ export default function MyListingsPage({ params }: PageProps<"/c/[communityId]/m
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-4 py-10 font-sans sm:px-6 sm:py-16">
       <nav aria-label="Breadcrumb">
-        <Link
-          href="/communities"
-          className="text-sm font-medium text-emerald-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:text-emerald-400"
-        >
-          ← Your communities
-        </Link>
+        {/* Reads the route params, so it streams in; no fallback text needed. */}
+        <Suspense fallback={null}>
+          <CommunitySubpageLink params={params} subpath="" label="← Back to the community" />
+        </Suspense>
       </nav>
 
       <Suspense

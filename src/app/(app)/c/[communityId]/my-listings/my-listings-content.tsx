@@ -56,10 +56,7 @@ export async function MyListingsContent({ params }: { params: Promise<unknown> }
 
   return (
     <div className="flex flex-col gap-6">
-      <header className="flex flex-col gap-2">
-        <Link href={`/c/${access.communityId}`} className={`text-sm ${linkClass}`}>
-          ← Back to the community
-        </Link>
+      <header>
         <h1 className="text-3xl font-semibold tracking-tight">My listings</h1>
       </header>
 
