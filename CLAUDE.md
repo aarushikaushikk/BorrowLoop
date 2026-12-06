@@ -68,7 +68,11 @@ Ownership for Sprint 2, Sprint 3, and the Borrow Match agent is **undecided**. D
 - `npm run lint`: ESLint 9 flat config (`eslint-config-next` core-web-vitals + typescript)
 - `npx tsc --noEmit`: type-check without building
 
-No test runner is configured yet, so there is no test command. Don't install dependencies (test tooling included) unless the human asks you to.
+- `npm test`: unit tests (`src/**`). Never touches a database.
+- `npm run test:db`: database suites (`prisma/**`) against the test database. The human runs these.
+- `npm run test:coverage`: both, with coverage.
+
+Don't install dependencies (test tooling included) unless the human asks you to.
 
 ## Stack and non-default configuration (current)
 
