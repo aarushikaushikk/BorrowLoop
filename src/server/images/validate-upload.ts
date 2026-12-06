@@ -21,7 +21,7 @@ const SIGNATURES: ReadonlyArray<{ mime: AllowedImageMime; bytes: readonly number
 const HEADER_LENGTH = Math.max(...SIGNATURES.map((s) => s.bytes.length));
 
 /**
- * Checks an uploaded item photo before anything is sent to Claude or Cloudinary.
+ * Checks an uploaded item photo before anything is sent to Cloudinary.
  *
  * - Size comes from `file.size`, checked with the shared `isPhotoTooLarge`
  *   (files of 5 MB or more are rejected).

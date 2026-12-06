@@ -1,7 +1,8 @@
-// Codes stored in Item.flagReason when a listing is held for admin review
-// (US-2 / US-8). Client-safe: no secrets or server-only imports.
+// Prohibited-item categories (team decision, #7). Client-safe: no secrets or
+// server-only imports. Older listings may still carry one of these codes in
+// Item.flagReason; new code no longer writes that column.
 
-/** Prohibited-item categories Claude may flag from a photo (team decision, #7). */
+/** Item categories that may not be listed (team decision, #7). */
 export const PROHIBITED_ITEM_CODES = [
   "WEAPON", // including replicas and ammunition
   "DRUGS", // including paraphernalia
