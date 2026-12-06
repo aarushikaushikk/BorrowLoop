@@ -24,8 +24,8 @@ vi.mock("@/server/dal/listing-drafts", () => ({ createDraftListing: createDraftL
 import { uploadPhotoAction, type UploadPhotoState } from "./actions";
 
 // US-2 photo step (AC1, AC2). The real validateUpload runs inside the action;
-// only I/O (session, Cloudinary, database) is mocked. No AI module is mocked,
-// because the action must not use one.
+// only I/O (session, Cloudinary, database) is mocked. AI imports are banned by
+// ESLint (eslint.config.mjs), so no AI module exists to mock.
 
 const SESSION_USER = { id: "session-user-id", name: "Member", image: null };
 const COMMUNITY_ID = "clx0community0001";
@@ -155,11 +155,6 @@ describe("uploadPhotoAction with a valid photo", () => {
       { id: SESSION_USER.id },
       { communityId: COMMUNITY_ID, ...PLACEHOLDER_FIELDS, photo: UPLOADED },
     );
-  });
-
-  it("never imports an AI module", async () => {
-    // @ts-expect-error -- the AI module was deleted in US-2 v2; tsc fails here if it comes back.
-    await expect(import("@/server/ai/listing-suggestion")).rejects.toThrow();
   });
 });
 
