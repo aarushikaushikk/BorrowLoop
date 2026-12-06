@@ -3,8 +3,7 @@ import { config as loadDotenv } from "dotenv";
 import { defineConfig } from "vitest/config";
 
 /**
- * Integration tests (prisma/*.test.ts and other `describe.skipIf(!TEST_DATABASE_URL)`
- * suites) read TEST_DATABASE_URL. Load it from `.env.test` only — never `.env`,
+ * Database suites (prisma/*.test.ts, the "db" project) read TEST_DATABASE_URL. Load it from `.env.test` only — never `.env`,
  * which holds real service credentials.
  *
  * - The path is explicit, so a DOTENV_PATH variable can't redirect this to `.env`.
@@ -26,6 +25,9 @@ function loadTestDatabaseEnv(): Record<string, string> {
   return fromFile.TEST_DATABASE_URL ? { TEST_DATABASE_URL: fromFile.TEST_DATABASE_URL } : {};
 }
 
+/** Database suites that live under src/ rather than prisma/. */
+const DATABASE_SUITES_IN_SRC = ["src/lib/item-photos.test.ts"];
+
 export default defineConfig({
   resolve: {
     // The `@/*` → `./src/*` alias from tsconfig.json.
@@ -35,9 +37,27 @@ export default defineConfig({
     // Unit tests target server-side logic (guards, validation, domain rules),
     // so they run in Node rather than a browser-like DOM environment.
     environment: "node",
-    env: loadTestDatabaseEnv(),
-    include: ["src/**/*.test.ts", "prisma/**/*.test.ts"],
     restoreMocks: true,
+    // Two projects, so `npm test` never touches a database:
+    // - "unit" (`npm test`): src/**, with no database URL at all.
+    // - "db" (`npm run test:db`): prisma/** plus the database suites that live
+    //   under src/, run by a human against the test database. Only this
+    //   project gets TEST_DATABASE_URL.
+    // `npm run test:coverage` runs both.
+    projects: [
+      {
+        extends: true,
+        test: { name: "unit", include: ["src/**/*.test.ts"], exclude: DATABASE_SUITES_IN_SRC },
+      },
+      {
+        extends: true,
+        test: {
+          name: "db",
+          include: ["prisma/**/*.test.ts", ...DATABASE_SUITES_IN_SRC],
+          env: loadTestDatabaseEnv(),
+        },
+      },
+    ],
     coverage: {
       provider: "v8",
       reporter: ["text", "html"],

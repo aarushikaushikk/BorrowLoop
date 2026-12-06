@@ -4,36 +4,28 @@ import { ItemStatus, type ItemCategory, type ItemCondition } from "@/generated/p
 import type { UploadedImage } from "@/lib/cloudinary";
 import type { AuthenticatedUser } from "@/server/auth/guards";
 import { getDb } from "@/server/db/client";
-import {
-  statusForFlagReason,
-  type ListingFlagReason,
-  type ModeratedListingStatus,
-} from "@/server/domain/listing-moderation";
 
 /** The Prisma delegates draft listings use. */
 type DraftDb = Pick<PrismaClient, "item" | "membership" | "$transaction">;
 
-/** What the analyze step stores as a draft. `ownerId` is never part of it. */
+/** What the upload step stores as a draft. `ownerId` is never part of it. */
 export type DraftListingInput = {
   communityId: string;
   title: string;
   description: string;
   category: ItemCategory;
   condition: ItemCondition;
-  flagReason: ListingFlagReason | null;
   photo: UploadedImage;
 };
 
 /** The lender's edited fields from the listing form. */
-export type PublishDraftInput = {
+export type SubmitDraftInput = {
   itemId: string;
   title: string;
   description: string;
   category: ItemCategory;
   condition: ItemCondition;
 };
-
-export type PublishDraftResult = { status: ModeratedListingStatus } | "not_found";
 
 /**
  * Saves a DRAFT listing with its first photo for `user`, or returns
@@ -68,7 +60,6 @@ export async function createDraftListing(
         category: input.category,
         condition: input.condition,
         status: ItemStatus.DRAFT,
-        flagReason: input.flagReason,
         photos: {
           create: {
             url: input.photo.url,
@@ -85,48 +76,37 @@ export async function createDraftListing(
 }
 
 /**
- * Publishes `user`'s draft with the edited fields, or holds it for review.
- * Returns "not_found" when no draft matches the scope.
+ * Saves the lender's edited fields to `user`'s draft and holds it for admin
+ * review. Returns "not_found" when no draft matches the scope.
  *
- * - Both queries are scoped to the draft id, `user` as owner, DRAFT status, and
- *   `user`'s membership of the item's community. Another user's draft, a draft
- *   that's already published, and a removed member all simply don't match.
- * - The status comes from the flagReason stored on the draft, never from input,
- *   and only the four edited fields plus that status are written.
- * - `updateMany` reports a count instead of throwing, so a draft that stops
- *   matching between the read and the update also gives "not_found".
+ * - One conditional `updateMany`, scoped to the draft id, `user` as owner,
+ *   DRAFT status, and `user`'s membership of the item's community. Another
+ *   user's draft, a draft that's already submitted, and a removed member all
+ *   simply match nothing, so `updateMany` reports a count of 0.
+ * - The status is always PENDING_REVIEW, never from input or the stored
+ *   flagReason. Only the four edited fields, that status, and `submittedAt`
+ *   (the server's current time, which starts the review wait) are written.
  */
-export async function publishDraftListing(
+export async function submitDraftListing(
   user: AuthenticatedUser,
-  input: PublishDraftInput,
+  input: SubmitDraftInput,
   getClient: () => DraftDb = getDb,
-): Promise<PublishDraftResult> {
-  const where = {
-    id: input.itemId,
-    ownerId: user.id,
-    status: ItemStatus.DRAFT,
-    community: { memberships: { some: { userId: user.id } } },
-  };
-  const db = getClient();
-
-  const draft = await db.item.findFirst({ where, select: { flagReason: true } });
-  if (!draft) {
-    return "not_found";
-  }
-
-  const status = statusForFlagReason(draft.flagReason);
-  const { count } = await db.item.updateMany({
-    where,
+): Promise<"submitted" | "not_found"> {
+  const { count } = await getClient().item.updateMany({
+    where: {
+      id: input.itemId,
+      ownerId: user.id,
+      status: ItemStatus.DRAFT,
+      community: { memberships: { some: { userId: user.id } } },
+    },
     data: {
       title: input.title,
       description: input.description,
       category: input.category,
       condition: input.condition,
-      status,
+      status: ItemStatus.PENDING_REVIEW,
+      submittedAt: new Date(),
     },
   });
-  if (count === 0) {
-    return "not_found";
-  }
-  return { status };
+  return count === 0 ? "not_found" : "submitted";
 }

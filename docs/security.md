@@ -11,7 +11,7 @@ Related documents: `docs/PRD.md`, `docs/architecture.md` (guards and data flow),
 BorrowLoop holds personal data (names, emails, photos), private messages, loan history, and possibly pickup locations, for users who share physical spaces. The main risks:
 
 1. **Broken access control (top risk):** reading or changing another user's loans or messages, or another community's data.
-2. **Injection:** SQL injection, XSS through listings or chat, and **prompt injection** through text and images sent to Claude.
+2. **Injection:** SQL injection and XSS through listings or chat. (Prompt injection applies only if an AI feature comes back; see §10.)
 3. **Secret exposure:** API keys leaking into the browser bundle, logs, or commits.
 4. **Unsafe uploads:** malicious or oversized files.
 5. **Privacy leaks:** pickup locations, emails, or EXIF GPS data.
@@ -27,7 +27,7 @@ BorrowLoop holds personal data (names, emails, photos), private messages, loan h
 | A05 Security Misconfiguration | No `NEXT_PUBLIC_` secrets, generic error messages, review of `next.config.ts` changes | §9, §13 |
 | A06 Vulnerable Components | Add dependencies only with human approval. Review `npm audit` output | §13 |
 | A07 Identification & Auth Failures | Auth.js + Google, auth checked in every action and route | §3 |
-| A08 Software & Data Integrity | Validate Claude and third-party responses. CI secrets not exposed to forks | §10, `docs/testing.md` §9 |
+| A08 Software & Data Integrity | Validate third-party responses (Cloudinary). CI secrets not exposed to forks | §7, `docs/testing.md` §9 |
 | A09 Logging & Monitoring Failures | Moderation decisions logged. No secrets or PII in logs | §5, §9 |
 | A10 SSRF | Never fetch user-supplied URLs on the server. Images come only from validated uploads | §8 |
 
@@ -61,6 +61,12 @@ BorrowLoop holds personal data (names, emails, photos), private messages, loan h
 - The loan state machine is enforced on the server with conditional updates. Clients can't set `status` directly.
 - **Moderation is admin-only** and scoped to the admin's own community. Approving or removing a listing and managing membership all require `role = ADMIN` on an active membership in **that** community.
 - Every moderation decision is **logged** (admin, action, reason, timestamp) and isn't editable through the app.
+- **Listing review (US-2, 2026-12-06):**
+  - Only an **admin of that community** can see the review queue or approve or reject a listing. The check is in the update itself (item, community, `PENDING_REVIEW`, and an `ADMIN` membership for the session user), so an admin demoted after loading the queue is refused.
+  - The reviewer (`reviewedById`) always comes from the session, never from the form.
+  - **Self-review is allowed for now**, because each community has a single admin. It's visible in the log, since `reviewedById` equals the owner. Revisit once admin promotion exists.
+  - **Decisions are final.** Only `PENDING_REVIEW` listings can be decided, so a second decision fails and a rejected listing can't be edited or reviewed again.
+  - The rejection reason comes from a fixed list, and the note (≤ 500 characters, required for "Other") is validated with Zod and rendered as plain text.
 
 ## 6. Chat message protection
 
@@ -68,11 +74,11 @@ BorrowLoop holds personal data (names, emails, photos), private messages, loan h
 - Polling or realtime endpoints apply the same participant guard on **every** request.
 - Messages are validated with Zod (1–1,000 characters after trimming) and rejected on closed loans.
 - Messages are rendered as **plain text**. Never use `dangerouslySetInnerHTML` for user content.
-- Messages aren't sent to Claude unless a future feature explicitly requires it and goes through security review.
+- Messages aren't sent to any AI service. A future feature that needs to send them goes through security review first.
 
 ## 7. Input validation (Zod)
 
-- Validate **all** external input at the boundary: form data, route params, search params, request bodies, webhook payloads, third-party API responses (Cloudinary), and **all Claude output**.
+- Validate **all** external input at the boundary: form data, route params, search params, request bodies, webhook payloads, and third-party API responses (Cloudinary).
 - Use strict schemas: bounded string lengths, enums for category, condition, status, and role, ISO dates with `start ≤ end`, and IDs in the expected format.
 - Reject unknown fields where they could be confused with server-derived fields.
 - Return **user-safe** error messages. Never return stack traces, SQL or Prisma errors, or internal IDs of resources the user can't access.
@@ -81,7 +87,7 @@ BorrowLoop holds personal data (names, emails, photos), private messages, loan h
 
 - Accept **JPEG and PNG only**, with size **under 5 MB**.
 - Validate on the **server**: check magic bytes or decode the image. Don't trust the `Content-Type` header or the file extension. Reject empty, corrupt, and oversized files.
-- Validation happens **before** anything is sent to **Claude** or **Cloudinary**. Invalid files never reach either.
+- Validation happens **before** anything is sent to **Cloudinary**. Invalid files never reach it.
 - Enforce limits before buffering the full body where possible. Note the Server Action default body limit (1 MB) and the decision in `docs/architecture.md` §9.1.
 - Strip EXIF metadata (GPS) from stored images.
 - Never fetch images from user-supplied URLs on the server (SSRF).
@@ -89,13 +95,15 @@ BorrowLoop holds personal data (names, emails, photos), private messages, loan h
 
 ## 9. Secrets and environment variables
 
-- Secrets (`ANTHROPIC_API_KEY`, Auth.js secret, Google OAuth client secret, Cloudinary API secret, `DATABASE_URL`) live in environment variables, on Vercel for deployments and in local gitignored `.env*` files.
+- Secrets (Auth.js secret, Google OAuth client secret, Cloudinary API secret, `DATABASE_URL`) live in environment variables, on Vercel for deployments and in local gitignored `.env*` files.
 - **Never** prefix secrets with `NEXT_PUBLIC_`. Never import server modules that read secrets into Client Components. Modules that use secrets import `server-only`.
 - Never put secrets in source code, logs, error messages, test fixtures, screenshots, browser bundles, or commits.
 - **Claude Code must not read or modify `.env*` files** unless a human explicitly authorizes a specific, safe operation.
 - Logs exclude message bodies, emails, locations, and tokens.
 
 ## 10. AI security (Claude)
+
+> **Not in use (2026-12-06).** The Claude API and the Anthropic SDK were removed from the app (US-2, #7), and no code calls Claude. These rules stay as the requirements for any future AI feature, which needs a team decision first (`docs/architecture.md` D18).
 
 ### Treat Claude output as untrusted
 
@@ -137,6 +145,7 @@ BorrowLoop holds personal data (names, emails, photos), private messages, loan h
 
 - Install dependencies only when a human asks. Prefer well-maintained packages, and review `npm audit` output when dependencies change.
 - Changes to `next.config.ts` (for example, `authInterrupts` or `serverActions.bodySizeLimit`) need human approval and a note on their security impact.
+- **`images.remotePatterns` (approved by Aarushi 2026-12-06, US-2):** `next/image` may load only `https://res.cloudinary.com/<CLOUDINARY_CLOUD_NAME>/image/upload/**`, with port and query string pinned to empty. Photo URLs come from `ItemPhoto.url`, written by our upload code and never typed by users, so this doesn't open server-side fetching of arbitrary URLs (SSRF). Without the cloud name set, no remote pattern is added. `images.maximumRedirects: 0`, because Next doesn't re-check a redirect's target against the patterns.
 - Consider security headers and a Content Security Policy (`node_modules/next/dist/docs/01-app/02-guides/content-security-policy.md`). ⚠ Needs team decision.
 
 ---
@@ -158,15 +167,11 @@ Copy into PR descriptions that touch application code.
 - [ ] User content is rendered as plain text (no `dangerouslySetInnerHTML`)
 
 **Uploads**
-- [ ] JPEG/PNG only, < 5 MB, validated server-side by content before any Claude or Cloudinary call
+- [ ] JPEG/PNG only, < 5 MB, validated server-side by content before any Cloudinary upload
 - [ ] EXIF/GPS stripped. No server-side fetching of user-supplied URLs
 
 **AI**
-- [ ] Anthropic calls are server-only. No key in client code or `NEXT_PUBLIC_` variables
-- [ ] Claude output is Zod-parsed, with fallbacks for malformed, refused, and timed-out responses
-- [ ] Untrusted text and images are delimited in prompts. Model output can't change authorization, moderation, or loan state
-- [ ] Only data the user is already authorized to see is sent to Claude. No emails, locations, or chats
-- [ ] Unit tests mock the Anthropic SDK
+- [ ] No AI calls added. The app makes none; a new AI feature needs a team decision and must meet §10
 
 **Privacy**
 - [ ] Chat messages are accessible only to loan participants. Closed loans are read-only

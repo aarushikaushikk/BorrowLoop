@@ -1,15 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { ItemCategory, ItemCondition, ItemStatus } from "@/generated/prisma/enums";
-import { SAFETY_CHECK_FAILED } from "@/lib/items/prohibited";
 
 vi.mock("server-only", () => ({}));
 
 import {
   createDraftListing,
-  publishDraftListing,
+  submitDraftListing,
   type DraftListingInput,
-  type PublishDraftInput,
+  type SubmitDraftInput,
 } from "./listing-drafts";
 
 const { create, findFirst, updateMany, findMembership, transaction, txState } = vi.hoisted(() => ({
@@ -50,11 +49,10 @@ const DRAFT_INPUT: DraftListingInput = {
   description: "18V cordless drill with two batteries.",
   category: ItemCategory.TOOLS,
   condition: ItemCondition.GOOD,
-  flagReason: null,
   photo: PHOTO,
 };
 
-const EDITED: PublishDraftInput = {
+const EDITED: SubmitDraftInput = {
   itemId: DRAFT_ID,
   title: "Bosch cordless drill",
   description: "Lender's own description.",
@@ -114,8 +112,8 @@ describe("createDraftListing", () => {
     );
   });
 
-  it("saves status DRAFT, the given flagReason, the fields, and the photo as the cover", async () => {
-    const tampered = { ...DRAFT_INPUT, flagReason: "WEAPON" as const, status: ItemStatus.PUBLISHED };
+  it("saves status DRAFT, the fields, and the photo as the cover, and writes no flagReason", async () => {
+    const tampered = { ...DRAFT_INPUT, flagReason: "WEAPON", status: ItemStatus.PUBLISHED };
 
     await createDraftListing(SESSION_USER, tampered, getClient);
 
@@ -128,11 +126,11 @@ describe("createDraftListing", () => {
           category: DRAFT_INPUT.category,
           condition: DRAFT_INPUT.condition,
           status: ItemStatus.DRAFT,
-          flagReason: "WEAPON",
           photos: { create: expect.objectContaining({ ...PHOTO, position: 0 }) },
         }),
       }),
     );
+    expect(create.mock.calls[0]?.[0]?.data).not.toHaveProperty("flagReason");
   });
 
   it("returns the new draft's id", async () => {
@@ -160,15 +158,26 @@ describe("createDraftListing", () => {
   });
 });
 
-describe("publishDraftListing", () => {
-  it("scopes every query to the draft id, the session user as owner, DRAFT status, and their membership", async () => {
-    await publishDraftListing(SESSION_USER, EDITED, getClient);
+describe("submitDraftListing", () => {
+  const NOW = new Date("2026-12-06T10:00:00Z");
 
-    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: DRAFT_SCOPE }));
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("scopes the update to the draft id, the session user as owner, DRAFT status, and their membership", async () => {
+    await submitDraftListing(SESSION_USER, EDITED, getClient);
+
+    expect(updateMany).toHaveBeenCalledTimes(1);
     expect(updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: DRAFT_SCOPE }));
   });
 
-  it("writes the lender's edited fields, and nothing else from the input", async () => {
+  it("writes the lender's edited fields, PENDING_REVIEW and submittedAt, and nothing else from the input", async () => {
     // Fields the form must never be able to set.
     const tampered = {
       ...EDITED,
@@ -178,7 +187,7 @@ describe("publishDraftListing", () => {
       status: ItemStatus.PUBLISHED,
     };
 
-    await publishDraftListing(SESSION_USER, tampered, getClient);
+    await submitDraftListing(SESSION_USER, tampered, getClient);
 
     expect(updateMany).toHaveBeenCalledTimes(1);
     expect(updateMany.mock.calls[0]?.[0]?.data).toStrictEqual({
@@ -186,53 +195,42 @@ describe("publishDraftListing", () => {
       description: EDITED.description,
       category: EDITED.category,
       condition: EDITED.condition,
-      status: ItemStatus.PUBLISHED,
+      status: ItemStatus.PENDING_REVIEW,
+      submittedAt: NOW,
     });
   });
 
-  it("publishes when the stored draft has no flagReason", async () => {
-    findFirst.mockResolvedValue({ flagReason: null });
-
-    const result = await publishDraftListing(SESSION_USER, EDITED, getClient);
+  it("stamps submittedAt with the current time", async () => {
+    await submitDraftListing(SESSION_USER, EDITED, getClient);
 
     expect(updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ status: ItemStatus.PUBLISHED }) }),
+      expect.objectContaining({
+        data: expect.objectContaining({ submittedAt: new Date("2026-12-06T10:00:00Z") }),
+      }),
     );
-    expect(result).toStrictEqual({ status: ItemStatus.PUBLISHED });
   });
 
-  it.each(["WEAPON", SAFETY_CHECK_FAILED])(
-    "holds the listing for review when the stored draft has flagReason %s, whatever the input says",
-    async (storedFlag) => {
-      findFirst.mockResolvedValue({ flagReason: storedFlag });
-      const tampered = { ...EDITED, flagReason: null, status: ItemStatus.PUBLISHED };
+  it("always writes PENDING_REVIEW, whatever flagReason is stored", async () => {
+    findFirst.mockResolvedValue({ flagReason: null });
 
-      const result = await publishDraftListing(SESSION_USER, tampered, getClient);
+    const result = await submitDraftListing(SESSION_USER, EDITED, getClient);
 
-      expect(updateMany).toHaveBeenCalledWith(
-        expect.objectContaining({ data: expect.objectContaining({ status: ItemStatus.PENDING_REVIEW }) }),
-      );
-      expect(result).toStrictEqual({ status: ItemStatus.PENDING_REVIEW });
-    },
-  );
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: ItemStatus.PENDING_REVIEW }) }),
+    );
+    expect(findFirst).not.toHaveBeenCalled();
+    expect(result).toBe("submitted");
+  });
 
   // With the scoped where clause, each of these is simply "no matching row".
-  // prisma/listing-drafts.test.ts (cycle 11) checks the same cases against a real database.
+  // prisma/listing-drafts.test.ts checks the same cases against a real database.
   it.each([
     ["another user's draft"],
-    ["a draft that's already published"],
+    ["a draft that's already submitted"],
     ["a draft in a community the user has left or been removed from"],
-  ])("returns 'not_found' and updates nothing for %s", async () => {
-    findFirst.mockResolvedValue(null);
-
-    await expect(publishDraftListing(SESSION_USER, EDITED, getClient)).resolves.toBe("not_found");
-    expect(updateMany).not.toHaveBeenCalled();
-  });
-
-  it("returns 'not_found' when the draft stops matching between the read and the update", async () => {
-    findFirst.mockResolvedValue({ flagReason: null });
+  ])("returns 'not_found' when updateMany matches nothing (%s)", async () => {
     updateMany.mockResolvedValue({ count: 0 });
 
-    await expect(publishDraftListing(SESSION_USER, EDITED, getClient)).resolves.toBe("not_found");
+    await expect(submitDraftListing(SESSION_USER, EDITED, getClient)).resolves.toBe("not_found");
   });
 });

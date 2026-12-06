@@ -36,8 +36,15 @@ Highest priority first. These map to the biggest risks in `docs/security.md`.
 3. **Date overlap**: same day, adjacent days (inclusive boundaries), containment, partial overlap, zero-length ranges, start > end, past dates.
 4. **Loan state transitions**: every allowed transition by the correct actor, every disallowed transition, wrong-actor attempts, transitions from terminal states, concurrent approvals of overlapping requests.
 5. **Message access**: only participants can read or post. Closed loans are read-only. Unread counts are correct.
-6. **AI handling** (with mocks): valid output, malformed JSON, schema-invalid values (unknown category), refusals, timeouts, item IDs outside the candidate set (must be dropped), prompt-injection-style input that doesn't change authorization or moderation outcomes.
-7. **Upload validation**: wrong MIME, spoofed extension, mismatched magic bytes, oversized, empty, and corrupt files are rejected **without calling Claude or Cloudinary** (assert that the mocks weren't called).
+6. **Listing review queue (US-2)**, with the database suites run against a real Postgres:
+   - Non-admins and admins of other communities can't list or decide (empty queue, not found), and the listing is unchanged. So is an admin demoted after loading the queue.
+   - An admin may approve their own listing; it's recorded with `reviewedById = ownerId`.
+   - Approve sets `PUBLISHED`; reject sets `ARCHIVED` with the reason and note; a second decision fails and the first stays.
+   - The queue is oldest first, and only `PENDING_REVIEW` listings appear, including older ones held with `flagReason = "SAFETY_CHECK_FAILED"`.
+   - "Waiting over 24h": exactly 24h00m is not over, and 24h plus 1 ms is (fake timers).
+   - Rejection notes: a whitespace-only note with reason "Other" fails as "note required"; 500 characters after trimming pass and 501 fail.
+   - "My listings" shows only the user's own listings in that community, never drafts, with a rejection's reason and note.
+7. **Upload validation**: wrong MIME, spoofed extension, mismatched magic bytes, oversized, empty, and corrupt files are rejected **without uploading to Cloudinary** (assert that the mock wasn't called).
 8. **Ratings**: only participants, only after `RETURNED`, once per loan, trust score hidden below three ratings.
 9. **Private pickup location** (if US-10 is built): never present in responses for non-participants or in search or listing payloads.
 10. **Open-request notifications (US-4)**:
@@ -50,8 +57,7 @@ Highest priority first. These map to the biggest risks in `docs/security.md`.
 
 ## 3. Mocking rules
 
-- **Unit tests never call the real Anthropic API.** Mock the SDK client at the module boundary (for example, inject a client into `src/server/ai/*` functions or mock the module). Use fixture responses for success, malformed, refusal, and timeout cases.
-- Integration tests also mock Anthropic and Cloudinary. Only an explicitly separate, manually triggered suite (⚠ needs team decision on whether it exists at all) may hit real external APIs, and it never runs in CI by default.
+- Unit and integration tests mock Cloudinary. Only an explicitly separate, manually triggered suite (⚠ needs team decision on whether it exists at all) may hit real external APIs, and it never runs in CI by default.
 - Don't mock the authorization guards in authorization tests. Test the real guard against real database rows.
 - Freeze time (fake timers) for overdue, reminder, and date tests.
 
@@ -131,7 +137,7 @@ On every pull request to `main` (and on pushes to `main`):
 6. Playwright E2E against the built app (⚠ depends on the D14 auth strategy)
 
 CI rules:
-- No real Anthropic or Cloudinary calls. The SDKs are mocked, and no production secrets are configured for test jobs.
+- No real Cloudinary calls. The SDK is mocked, and no production secrets are configured for test jobs.
 - Secrets, if any are ever needed, come from GitHub encrypted secrets, are never printed, and are never available to workflows triggered from forks.
 - Upload Playwright traces and reports as artifacts on failure.
 
@@ -140,6 +146,6 @@ CI rules:
 - [ ] Acceptance criteria from the issue are covered by tests
 - [ ] Authorization tests cover the unauthenticated, cross-user, and cross-community cases for every new action or route
 - [ ] New Zod schemas have valid, boundary, and invalid tests
-- [ ] Anthropic and Cloudinary are mocked. No real API calls in tests
+- [ ] Cloudinary is mocked. No real API calls in tests
 - [ ] Coverage stays at or above 70% once tooling exists
 - [ ] Lint, type check, and build pass, with **actual output reported**

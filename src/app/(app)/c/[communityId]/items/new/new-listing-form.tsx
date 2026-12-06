@@ -3,31 +3,25 @@
 import Link from "next/link";
 import { useActionState, useState, type FormEvent, type ReactElement } from "react";
 import {
-  analyzePhotoAction,
   saveListingAction,
-  type AnalyzePhotoState,
+  uploadPhotoAction,
   type SaveListingField,
   type SaveListingState,
+  type UploadPhotoState,
 } from "@/app/(app)/c/[communityId]/items/new/actions";
-import type { ItemCategory, ItemCondition } from "@/generated/prisma/enums";
+import { submitWithoutReset } from "@/lib/forms/submit-without-reset";
 import { ITEM_CATEGORY_LABELS, ITEM_CONDITION_LABELS } from "@/lib/items/labels";
 import { DESCRIPTION_MAX, isPhotoTooLarge, TITLE_MAX } from "@/lib/validation/listing";
 
-const INITIAL_ANALYZE_STATE: AnalyzePhotoState = { status: "idle" };
+const INITIAL_UPLOAD_STATE: UploadPhotoState = { status: "idle" };
 const INITIAL_SAVE_STATE: SaveListingState = { status: "idle" };
 
-function isCategory(value: string): value is ItemCategory {
-  return Object.hasOwn(ITEM_CATEGORY_LABELS, value);
-}
-
-function isCondition(value: string): value is ItemCondition {
-  return Object.hasOwn(ITEM_CONDITION_LABELS, value);
-}
-
-const TOO_LARGE_MESSAGE ="This photo is 5 MB or larger. Please choose a smaller JPEG or PNG.";
+const TOO_LARGE_MESSAGE = "This photo is 5 MB or larger. Please choose a smaller JPEG or PNG.";
 
 const inputClass =
   "w-full rounded-xl border border-black/15 bg-white px-3 py-2 text-sm text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 aria-invalid:border-red-600 dark:border-white/20 dark:bg-zinc-900 dark:text-zinc-100";
+const noticeLinkClass =
+  "text-sm font-medium text-emerald-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:text-emerald-400";
 const buttonClass =
   "h-10 self-start rounded-full bg-emerald-700 px-5 text-sm font-medium text-white transition-colors hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-60";
 
@@ -35,18 +29,18 @@ const buttonClass =
  * The two-step new-listing form.
  *
  * Step 1 uploads a photo (checked for size here for UX only; the server
- * validates it again). Step 2 edits the suggested fields and saves them. All
- * text, including Claude's suggestions, renders as plain text. Who owns the
- * listing and whether it's held for review are decided on the server.
+ * validates it again). Step 2 takes the lender's details, starting empty, and
+ * saves them. All text renders as plain text. Who owns the listing and its
+ * status (always held for review) are decided on the server.
  */
 export function NewListingForm({ communityId }: { communityId: string }): ReactElement {
-  const [analyzeState, analyzeAction, analyzing] = useActionState(analyzePhotoAction, INITIAL_ANALYZE_STATE);
+  const [uploadState, uploadAction, uploading] = useActionState(uploadPhotoAction, INITIAL_UPLOAD_STATE);
 
-  if (analyzeState.status === "ready") {
-    return <DetailsStep key={analyzeState.draftId} communityId={communityId} analyzed={analyzeState} />;
+  if (uploadState.status === "ready") {
+    return <DetailsStep key={uploadState.draftId} communityId={communityId} draftId={uploadState.draftId} />;
   }
 
-  return <PhotoStep communityId={communityId} state={analyzeState} action={analyzeAction} pending={analyzing} />;
+  return <PhotoStep communityId={communityId} state={uploadState} action={uploadAction} pending={uploading} />;
 }
 
 function PhotoStep({
@@ -56,7 +50,7 @@ function PhotoStep({
   pending,
 }: {
   communityId: string;
-  state: AnalyzePhotoState;
+  state: UploadPhotoState;
   action: (formData: FormData) => void;
   pending: boolean;
 }): ReactElement {
@@ -104,27 +98,19 @@ function PhotoStep({
         ) : null}
       </div>
       <button type="submit" disabled={pending} className={buttonClass}>
-        {pending ? "Looking at your photo…" : "Upload and suggest details"}
+        {pending ? "Uploading…" : "Upload photo"}
       </button>
     </form>
   );
 }
 
-type ReadyState = Extract<AnalyzePhotoState, { status: "ready" }>;
-
-function DetailsStep({ communityId, analyzed }: { communityId: string; analyzed: ReadyState }): ReactElement {
+function DetailsStep({ communityId, draftId }: { communityId: string; draftId: string }): ReactElement {
   const [saveState, saveAction, saving] = useActionState(saveListingAction, INITIAL_SAVE_STATE);
 
-  // Controlled fields: React resets uncontrolled form fields after each action
-  // call, which would wipe the lender's edits when the server returns errors.
-  const suggestion = analyzed.suggestion;
-  const [title, setTitle] = useState(suggestion?.title ?? "");
-  const [description, setDescription] = useState(suggestion?.description ?? "");
-  const [category, setCategory] = useState<ItemCategory | "">(suggestion?.category ?? "");
-  const [condition, setCondition] = useState<ItemCondition | "">(suggestion?.condition ?? "");
-
+  // Submitted with submitWithoutReset, so the lender's edits (including both
+  // dropdowns) stay when the server returns errors.
   if (saveState.status === "saved") {
-    return <SavedNotice communityId={communityId} outcome={saveState.outcome} />;
+    return <SavedNotice communityId={communityId} />;
   }
 
   const fieldErrors = saveState.status === "error" ? (saveState.fieldErrors ?? {}) : {};
@@ -134,19 +120,11 @@ function DetailsStep({ communityId, analyzed }: { communityId: string; analyzed:
       : {};
 
   return (
-    <form action={saveAction} className="flex flex-col gap-5">
+    <form onSubmit={submitWithoutReset(saveAction)} className="flex flex-col gap-5">
       <input type="hidden" name="communityId" value={communityId} />
-      <input type="hidden" name="draftId" value={analyzed.draftId} />
+      <input type="hidden" name="draftId" value={draftId} />
 
-      {analyzed.manualEntry ? (
-        <p role="status" className="rounded-xl border border-black/10 bg-zinc-50 p-4 text-sm dark:border-white/15 dark:bg-zinc-900">
-          We couldn&apos;t suggest details for this photo. Please fill in the fields yourself.
-        </p>
-      ) : (
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          Here are suggested details. Check them and change anything before saving.
-        </p>
-      )}
+      <p className="text-sm text-zinc-600 dark:text-zinc-400">Add the details members will see.</p>
 
       {saveState.status === "error" ? (
         <p role="alert" className="text-sm text-red-700 dark:text-red-400">
@@ -164,8 +142,6 @@ function DetailsStep({ communityId, analyzed }: { communityId: string; analyzed:
           type="text"
           required
           maxLength={TITLE_MAX}
-          value={title}
-          onChange={(event) => setTitle(event.target.value)}
           className={inputClass}
           {...errorProps("title")}
         />
@@ -182,8 +158,6 @@ function DetailsStep({ communityId, analyzed }: { communityId: string; analyzed:
           required
           rows={5}
           maxLength={DESCRIPTION_MAX}
-          value={description}
-          onChange={(event) => setDescription(event.target.value)}
           className={inputClass}
           {...errorProps("description")}
         />
@@ -199,8 +173,7 @@ function DetailsStep({ communityId, analyzed }: { communityId: string; analyzed:
             id="category"
             name="category"
             required
-            value={category}
-            onChange={(event) => setCategory(isCategory(event.target.value) ? event.target.value : "")}
+            defaultValue=""
             className={inputClass}
             {...errorProps("category")}
           >
@@ -224,8 +197,7 @@ function DetailsStep({ communityId, analyzed }: { communityId: string; analyzed:
             id="condition"
             name="condition"
             required
-            value={condition}
-            onChange={(event) => setCondition(isCondition(event.target.value) ? event.target.value : "")}
+            defaultValue=""
             className={inputClass}
             {...errorProps("condition")}
           >
@@ -260,29 +232,28 @@ function FieldError({ field, message }: { field: SaveListingField; message: stri
   );
 }
 
-function SavedNotice({
-  communityId,
-  outcome,
-}: {
-  communityId: string;
-  outcome: "published" | "pending_review";
-}): ReactElement {
+function SavedNotice({ communityId }: { communityId: string }): ReactElement {
   return (
     <div role="status" className="flex flex-col gap-3 rounded-2xl border border-black/10 p-6 dark:border-white/15">
-      <h2 className="text-lg font-semibold">
-        {outcome === "published" ? "Your listing is live" : "Your listing is awaiting review"}
-      </h2>
+      <h2 className="text-lg font-semibold">Your listing is awaiting review</h2>
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
-        {outcome === "published"
-          ? "Members of your community can now see it."
-          : "A community admin will review it before other members can see it."}
+        A community admin usually reviews new listings within 24 hours. Other members can&apos;t see it until
+        it&apos;s approved.
       </p>
-      <Link
-        href={`/c/${communityId}`}
-        className="text-sm font-medium text-emerald-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:text-emerald-400"
-      >
-        Back to the community
-      </Link>
+      <div className="flex flex-wrap gap-4">
+        <Link
+          href={`/c/${communityId}/my-listings`}
+          className={noticeLinkClass}
+        >
+          See my listings
+        </Link>
+        <Link
+          href={`/c/${communityId}`}
+          className={noticeLinkClass}
+        >
+          Back to the community
+        </Link>
+      </div>
     </div>
   );
 }

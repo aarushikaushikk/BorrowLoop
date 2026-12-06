@@ -36,7 +36,7 @@ BorrowLoop is a community lending platform for university students and neighbors
 | Database | PostgreSQL + Prisma ORM. Hosting provider not finalized |
 | Auth | Auth.js with Google OAuth |
 | Images | Cloudinary for item photos |
-| AI | Anthropic TypeScript SDK, server-side only; optional Claude Agent SDK |
+| AI | None. No runtime Claude calls: the Claude API and Anthropic SDK were removed on 2026-12-06 (US-2, #7) |
 | Validation | Zod |
 | Unit/integration tests | Vitest + Testing Library |
 | E2E tests | Playwright |
@@ -68,7 +68,11 @@ Ownership for Sprint 2, Sprint 3, and the Borrow Match agent is **undecided**. D
 - `npm run lint`: ESLint 9 flat config (`eslint-config-next` core-web-vitals + typescript)
 - `npx tsc --noEmit`: type-check without building
 
-No test runner is configured yet, so there is no test command. Don't install dependencies (test tooling included) unless the human asks you to.
+- `npm test`: unit tests (`src/**`). Never touches a database.
+- `npm run test:db`: database suites (`prisma/**`) against the test database. The human runs these.
+- `npm run test:coverage`: both, with coverage.
+
+Don't install dependencies (test tooling included) unless the human asks you to.
 
 ## Stack and non-default configuration (current)
 
@@ -85,21 +89,23 @@ No test runner is configured yet, so there is no test command. Don't install dep
 
 - Follow the existing Next.js config and the bundled docs rather than patterns from memory.
 - Use **Server Actions** for application form submissions. Use **route handlers** for real HTTP endpoints such as webhooks, OAuth callbacks, and upload signing.
-- Validate all external input with **Zod** at the boundary. That covers form data, route params, search params, request bodies, third-party API responses, and Claude-generated output.
+- Validate all external input with **Zod** at the boundary. That covers form data, route params, search params, request bodies, and third-party API responses.
 - Enforce **authentication and authorization on the server** for every read and mutation. Client-side checks are only for UX.
 - Scope community data to the communities the authenticated user is permitted to access. Check membership and role (member vs. admin) in the query or the guard, never by trusting client-supplied IDs.
 - Keep database access in server-only modules, and never import them into Client Components.
 - Schema changes go through **Prisma migrations**. Aarushi owns the schema, so coordinate with them before changing it, and get explicit human approval before creating or running any migration.
 - Write modular, maintainable code with explicit error handling. Return user-safe error messages and keep internal details out of responses.
 
-## AI features (planned)
+## AI features (not in use)
 
-1. **Photo-to-listing**: Claude identifies an item from a photo and suggests listing fields.
-2. **Natural-language matching**: Claude helps borrowers find relevant available items.
-3. **Listing safety**: prohibited or unsafe items are flagged for admin review. Claude flags items. It doesn't auto-remove them.
-4. **Borrow Match agent** (optional): built on the Claude Agent SDK.
+**The app makes no runtime Claude calls.** The Claude API and the Anthropic SDK were removed on 2026-12-06 (US-2, #7; design: `docs/design/US2DESIGN.md`). Don't add Claude or other AI calls without a team decision.
 
-Rules:
+1. **Photo-to-listing**: replaced. Lenders fill in listing details by hand.
+2. **Natural-language matching (US-4)**: ⚠ Needs team decision: Claude API removed.
+3. **Listing safety**: replaced. A community admin reviews every new listing before members can see it.
+4. **Borrow Match agent** (optional): ⚠ Needs team decision: Claude API removed.
+
+If the team brings an AI feature back, these rules apply:
 - **All Anthropic API calls run server-side.** Never expose `ANTHROPIC_API_KEY` or any secret to the browser. That means no `NEXT_PUBLIC_` prefix and no imports from Client Components.
 - Treat model output as untrusted. Parse it with Zod schemas and handle malformed or refused responses gracefully.
 - Treat user-supplied text and images sent to Claude as potential prompt injection. Never let model output bypass authorization or moderation.
@@ -116,7 +122,7 @@ Use red-green-refactor **TDD** for designated features:
 **At each checkpoint (red, green, refactor), stop and report the evidence**: the test command, the relevant output, and the files changed. The human then makes the corresponding commit.
 
 - Target ≥70% coverage once tooling exists.
-- Mock Anthropic SDK responses in unit tests. Unit tests never call the real API.
+- Mock Cloudinary in unit tests. Unit tests never call real external APIs.
 - Prioritize tests for authorization (cross-user and cross-community access), Zod validation, loan state transitions, and date-overlap rules for bookings.
 - **Never invent or assume test results.** Report actual output, including failures. If you couldn't run the tests, say so.
 
@@ -125,7 +131,7 @@ Use red-green-refactor **TDD** for designated features:
 Follow OWASP Top 10 principles. In particular:
 
 - **Broken access control is the top risk.** A user must never be able to read or modify another user's loans or messages, or data from a community they don't belong to. Verify ownership and membership on the server for every operation.
-- Validate uploaded files server-side, including MIME type and size limits, before they're sent to Cloudinary or Claude.
+- Validate uploaded files server-side, including MIME type and size limits, before they're sent to Cloudinary.
 - Never put secrets in source code, logs, error messages, browser bundles, or commits.
 - **Never read or modify `.env*` files** unless the human explicitly authorizes a specific, safe operation. They are gitignored.
 - Avoid raw SQL. Use Prisma's query API. If raw SQL is ever unavoidable, use parameterized `Prisma.sql` tagged templates and never `$queryRawUnsafe`.
