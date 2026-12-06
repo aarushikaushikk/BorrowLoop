@@ -189,10 +189,21 @@ describe("CommunitiesContent community list", () => {
     const html = await render();
     const hrefs = [...html.matchAll(/<a[^>]*href="([^"]*)"/g)].map((match) => match[1]);
 
-    // Each card links twice: the name and "View listings".
-    expect(hrefs).toEqual(["/c/c-alpha", "/c/c-alpha", "/c/c-beta", "/c/c-beta"]);
+    // Each card links twice: the name and "View listings". The admin card
+    // (Beta) also links to its review queue.
+    expect(hrefs).toEqual(["/c/c-alpha", "/c/c-alpha", "/c/c-beta", "/c/c-beta", "/c/c-beta/admin"]);
     expect(html.match(/View listings/g)).toHaveLength(2);
     expect(html).not.toContain("alpha-hall");
+  });
+
+  it("links an admin's community to its review queue, and a member's doesn't", async () => {
+    listCommunitiesMock.mockResolvedValue([ALPHA, BETA]);
+
+    const [alphaCard, betaCard] = (await render()).split("<li").slice(1);
+
+    expect(betaCard).toMatch(/<a[^>]*href="\/c\/c-beta\/admin"[^>]*>Review listings<\/a>/);
+    expect(alphaCard).not.toContain("Review listings");
+    expect(alphaCard).not.toContain("/admin");
   });
 
   it("renders community names and descriptions as text, not HTML", async () => {
