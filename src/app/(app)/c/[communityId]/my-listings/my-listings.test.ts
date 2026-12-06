@@ -129,12 +129,12 @@ describe("MyListingsContent access", () => {
 });
 
 describe("MyListingsContent listings", () => {
-  it("shows the heading, a link back to the community, and the empty state", async () => {
+  it("shows the heading and the empty state, and leaves the back link to the page's nav", async () => {
     const html = await renderFor({ communityId: COMMUNITY_ID });
 
     expect(html).toMatch(/<h1[^>]*>My listings<\/h1>/);
     expect(html).toContain("You haven&#x27;t listed anything in this community yet.");
-    expect(html).toMatch(new RegExp(`<a[^>]*href="/c/${COMMUNITY_ID}"`));
+    expect(html).not.toContain(`href="/c/${COMMUNITY_ID}"`);
     expect(listItems(html)).toHaveLength(0);
   });
 
