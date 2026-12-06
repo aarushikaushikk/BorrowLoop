@@ -110,8 +110,9 @@ function JoinableCommunityCard({ community }: { community: JoinableCommunity }):
 }
 
 /**
- * One community the user belongs to, linking to its member-only page. The
- * link only uses the community's own ID; access is still checked on that page.
+ * One community the user belongs to, linking to its member-only page, and to
+ * its review queue when the user is an admin there. The links only use the
+ * community's own ID; access is still checked on those pages.
  */
 function CommunityCard({ community }: { community: UserCommunity }): ReactElement {
   return (
@@ -140,6 +141,14 @@ function CommunityCard({ community }: { community: UserCommunity }): ReactElemen
       >
         View listings →
       </Link>
+      {community.role === "ADMIN" ? (
+        <Link
+          href={`/c/${community.id}/admin`}
+          className="mt-3 ml-4 inline-block text-sm font-medium text-emerald-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:text-emerald-400"
+        >
+          Review listings
+        </Link>
+      ) : null}
     </li>
   );
 }

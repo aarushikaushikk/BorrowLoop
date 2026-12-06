@@ -167,8 +167,9 @@ function pending(overrides: Partial<PendingListing> = {}): PendingListing {
 
 /** The queue items, one string of markup each, in order. */
 function queueItems(html: string): string[] {
+  // Split on <li> tags only: React also emits <link rel="preload"> for images.
   return html
-    .split("<li")
+    .split(/<li[\s>]/)
     .slice(1)
     .map((part) => part.split("</li>")[0] ?? "");
 }
@@ -283,8 +284,16 @@ describe("CommunityAdminContent review queue", () => {
     const [item = ""] = queueItems(await renderFor({ communityId: COMMUNITY_ID }));
 
     expect(item).toContain("Your listing");
-    expect(item).toMatch(/<button[^>]*name="decision"[^>]*value="approve"[^>]*>Approve<\/button>/);
-    expect(item).toMatch(/<button[^>]*name="decision"[^>]*value="reject"[^>]*>Reject<\/button>/);
+    // Attribute order isn't fixed (React renders a form button's name last).
+    const buttons = [...item.matchAll(/<button([^>]*)>([^<]*)<\/button>/g)].map(([, attrs = "", text]) => ({
+      text,
+      name: /name="([^"]*)"/.exec(attrs)?.[1],
+      value: /value="([^"]*)"/.exec(attrs)?.[1],
+    }));
+    expect(buttons).toStrictEqual([
+      { text: "Approve", name: "decision", value: "approve" },
+      { text: "Reject", name: "decision", value: "reject" },
+    ]);
   });
 
   it("doesn't label other members' listings as the admin's own", async () => {

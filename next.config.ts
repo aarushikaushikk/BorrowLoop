@@ -1,9 +1,33 @@
 import type { NextConfig } from "next";
 
+// Item photos (US-2) are shown with next/image straight from Cloudinary.
+// Approved by Aarushi on 2026-12-06 (docs/design/US2DESIGN.md §5.3).
+// Security: Next's image optimizer will fetch only from our own Cloudinary
+// account's upload path. Photo URLs come from ItemPhoto.url, which is written
+// by our upload code, never typed by users, so this doesn't open server-side
+// fetching of arbitrary URLs (SSRF). Port and query string are pinned to ""
+// because leaving them out would allow any value. If the cloud name isn't set,
+// no remote pattern is added and the build still succeeds; remote photos then
+// fail to load instead of widening the pattern.
+const cloudinaryCloudName = process.env.CLOUDINARY_CLOUD_NAME;
+
 const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  images: {
+    remotePatterns: cloudinaryCloudName
+      ? [
+          {
+            protocol: "https",
+            hostname: "res.cloudinary.com",
+            port: "",
+            pathname: `/${cloudinaryCloudName}/image/upload/**`,
+            search: "",
+          },
+        ]
+      : [],
+  },
   experimental: {
     serverActions: {
       // Photo uploads (US-2) accept files under 5 MB. The limit counts the raw
