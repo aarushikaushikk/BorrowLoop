@@ -43,3 +43,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# /review-pr skill output (paste-ready reviews, posted to GitHub by a human)
+/pr-reviews/
