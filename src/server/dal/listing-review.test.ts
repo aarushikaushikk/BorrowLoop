@@ -40,7 +40,7 @@ function row(overrides: Record<string, unknown> = {}) {
     submittedAt: new Date("2026-12-05T08:00:00Z"),
     ownerId: "member-1",
     owner: { name: "Mo" },
-    photos: [{ url: "https://res.cloudinary.com/demo/image/upload/v1/drill.png", width: 1200, height: 900 }],
+    photos: [{ url: "https://res.cloudinary.com/demo/image/upload/v1/drill.png" }],
     ...overrides,
   };
 }
@@ -83,7 +83,7 @@ describe("listPendingListings query", () => {
     expect(findMany.mock.calls[0]?.[0]?.select?.photos).toStrictEqual({
       where: { position: 0 },
       take: 1,
-      select: { url: true, width: true, height: true },
+      select: { url: true },
     });
   });
 });
@@ -102,7 +102,7 @@ describe("listPendingListings results", () => {
         submittedAt: new Date("2026-12-05T08:00:00Z"),
         ownerName: "Mo",
         isOwn: false,
-        photo: { url: "https://res.cloudinary.com/demo/image/upload/v1/drill.png", width: 1200, height: 900 },
+        photo: { url: "https://res.cloudinary.com/demo/image/upload/v1/drill.png" },
       },
     ]);
   });

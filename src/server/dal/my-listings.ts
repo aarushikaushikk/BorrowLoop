@@ -18,19 +18,21 @@ export type MyListing = {
   reviewNote: string | null;
 };
 
-/** The statuses "My listings" shows, and how each reads to the lender. DRAFT isn't submitted yet. */
-const STATE_FOR_STATUS = {
-  [ItemStatus.PENDING_REVIEW]: "awaiting_review",
-  [ItemStatus.PUBLISHED]: "live",
-  [ItemStatus.ARCHIVED]: "not_approved",
-} as const;
+/** The statuses "My listings" shows. DRAFT isn't submitted yet. */
+const SHOWN_STATUSES = [ItemStatus.PENDING_REVIEW, ItemStatus.PUBLISHED, ItemStatus.ARCHIVED];
 
-type ShownStatus = keyof typeof STATE_FOR_STATUS;
-
-const SHOWN_STATUSES: ShownStatus[] = [ItemStatus.PENDING_REVIEW, ItemStatus.PUBLISHED, ItemStatus.ARCHIVED];
-
-function isShownStatus(status: ItemStatus): status is ShownStatus {
-  return Object.hasOwn(STATE_FOR_STATUS, status);
+/** How a status reads to the lender, or null for one the page doesn't show. */
+function stateFor(status: ItemStatus): MyListing["state"] | null {
+  switch (status) {
+    case ItemStatus.PENDING_REVIEW:
+      return "awaiting_review";
+    case ItemStatus.PUBLISHED:
+      return "live";
+    case ItemStatus.ARCHIVED:
+      return "not_approved";
+    default:
+      return null;
+  }
 }
 
 /** A stored reason from the fixed list, or null for anything else (such as older codes). */
@@ -65,18 +67,19 @@ export async function listMyListings(
     select: { id: true, title: true, status: true, submittedAt: true, reviewReason: true, reviewNote: true },
   });
 
-  return rows.flatMap((row) =>
-    isShownStatus(row.status)
+  return rows.flatMap((row) => {
+    const state = stateFor(row.status);
+    return state
       ? [
           {
             id: row.id,
             title: row.title,
-            state: STATE_FOR_STATUS[row.status],
+            state,
             submittedAt: row.submittedAt,
             reviewReason: toReviewReason(row.reviewReason),
             reviewNote: row.reviewNote,
           },
         ]
-      : [],
-  );
+      : [];
+  });
 }

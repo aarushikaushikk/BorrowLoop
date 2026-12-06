@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { form } from "@/test/form-data";
 import type { ReviewDecision } from "@/lib/items/review-reasons";
 import type { CommunityAccessResult } from "@/server/auth/guards";
 
@@ -41,12 +42,6 @@ const VALIDATION_ERROR = {
   status: "error",
   message: "Choose a reason, and add a note of up to 500 characters (required for Other).",
 };
-
-function form(fields: Record<string, string | Blob>): FormData {
-  const data = new FormData();
-  for (const [name, value] of Object.entries(fields)) data.append(name, value);
-  return data;
-}
 
 function approveForm(extra: Record<string, string | Blob> = {}): FormData {
   return form({ communityId: COMMUNITY_ID, itemId: ITEM_ID, decision: "approve", ...extra });

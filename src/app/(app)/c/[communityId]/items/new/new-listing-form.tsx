@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition, useActionState, useState, type FormEvent, type ReactElement } from "react";
+import { useActionState, useState, type FormEvent, type ReactElement } from "react";
 import {
   saveListingAction,
   uploadPhotoAction,
@@ -9,22 +9,14 @@ import {
   type SaveListingState,
   type UploadPhotoState,
 } from "@/app/(app)/c/[communityId]/items/new/actions";
-import type { ItemCategory, ItemCondition } from "@/generated/prisma/enums";
+import { submitWithoutReset } from "@/lib/forms/submit-without-reset";
 import { ITEM_CATEGORY_LABELS, ITEM_CONDITION_LABELS } from "@/lib/items/labels";
 import { DESCRIPTION_MAX, isPhotoTooLarge, TITLE_MAX } from "@/lib/validation/listing";
 
 const INITIAL_UPLOAD_STATE: UploadPhotoState = { status: "idle" };
 const INITIAL_SAVE_STATE: SaveListingState = { status: "idle" };
 
-function isCategory(value: string): value is ItemCategory {
-  return Object.hasOwn(ITEM_CATEGORY_LABELS, value);
-}
-
-function isCondition(value: string): value is ItemCondition {
-  return Object.hasOwn(ITEM_CONDITION_LABELS, value);
-}
-
-const TOO_LARGE_MESSAGE ="This photo is 5 MB or larger. Please choose a smaller JPEG or PNG.";
+const TOO_LARGE_MESSAGE = "This photo is 5 MB or larger. Please choose a smaller JPEG or PNG.";
 
 const inputClass =
   "w-full rounded-xl border border-black/15 bg-white px-3 py-2 text-sm text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 aria-invalid:border-red-600 dark:border-white/20 dark:bg-zinc-900 dark:text-zinc-100";
@@ -115,21 +107,8 @@ function PhotoStep({
 function DetailsStep({ communityId, draftId }: { communityId: string; draftId: string }): ReactElement {
   const [saveState, saveAction, saving] = useActionState(saveListingAction, INITIAL_SAVE_STATE);
 
-  // Submitted through onSubmit rather than <form action>: React resets a form
-  // after every action call, and that reset doesn't restore controlled
-  // <select> values, so both dropdowns would fall back to their first option
-  // when the server returns errors. Without the reset, the lender's edits stay.
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const formData = new FormData(event.currentTarget);
-    startTransition(() => saveAction(formData));
-  }
-
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [category, setCategory] = useState<ItemCategory | "">("");
-  const [condition, setCondition] = useState<ItemCondition | "">("");
-
+  // Submitted with submitWithoutReset, so the lender's edits (including both
+  // dropdowns) stay when the server returns errors.
   if (saveState.status === "saved") {
     return <SavedNotice communityId={communityId} />;
   }
@@ -141,7 +120,7 @@ function DetailsStep({ communityId, draftId }: { communityId: string; draftId: s
       : {};
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+    <form onSubmit={submitWithoutReset(saveAction)} className="flex flex-col gap-5">
       <input type="hidden" name="communityId" value={communityId} />
       <input type="hidden" name="draftId" value={draftId} />
 
@@ -163,8 +142,6 @@ function DetailsStep({ communityId, draftId }: { communityId: string; draftId: s
           type="text"
           required
           maxLength={TITLE_MAX}
-          value={title}
-          onChange={(event) => setTitle(event.target.value)}
           className={inputClass}
           {...errorProps("title")}
         />
@@ -181,8 +158,6 @@ function DetailsStep({ communityId, draftId }: { communityId: string; draftId: s
           required
           rows={5}
           maxLength={DESCRIPTION_MAX}
-          value={description}
-          onChange={(event) => setDescription(event.target.value)}
           className={inputClass}
           {...errorProps("description")}
         />
@@ -198,8 +173,7 @@ function DetailsStep({ communityId, draftId }: { communityId: string; draftId: s
             id="category"
             name="category"
             required
-            value={category}
-            onChange={(event) => setCategory(isCategory(event.target.value) ? event.target.value : "")}
+            defaultValue=""
             className={inputClass}
             {...errorProps("category")}
           >
@@ -223,8 +197,7 @@ function DetailsStep({ communityId, draftId }: { communityId: string; draftId: s
             id="condition"
             name="condition"
             required
-            value={condition}
-            onChange={(event) => setCondition(isCondition(event.target.value) ? event.target.value : "")}
+            defaultValue=""
             className={inputClass}
             {...errorProps("condition")}
           >

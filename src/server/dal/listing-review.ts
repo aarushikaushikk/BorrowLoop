@@ -18,7 +18,7 @@ export type PendingListing = {
   submittedAt: Date;
   ownerName: string | null;
   isOwn: boolean;
-  photo: { url: string; width: number | null; height: number | null } | null;
+  photo: { url: string } | null;
 };
 
 /** Items in `communityId` that `user` may review: those in a community where they're an admin. */
@@ -61,7 +61,7 @@ export async function listPendingListings(
       updatedAt: true,
       ownerId: true,
       owner: { select: { name: true } },
-      photos: { where: { position: 0 }, take: 1, select: { url: true, width: true, height: true } },
+      photos: { where: { position: 0 }, take: 1, select: { url: true } },
     },
   });
 

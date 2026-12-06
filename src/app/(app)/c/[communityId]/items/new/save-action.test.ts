@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { form } from "@/test/form-data";
 import { ItemCategory, ItemCondition, ItemStatus } from "@/generated/prisma/enums";
 import { DESCRIPTION_MAX, TITLE_MAX } from "@/lib/validation/listing";
 import type { CommunityAccessResult } from "@/server/auth/guards";
@@ -42,12 +43,6 @@ const EDITED = {
   category: ItemCategory.TOOLS,
   condition: ItemCondition.LIKE_NEW,
 };
-
-function form(fields: Record<string, string | Blob>): FormData {
-  const data = new FormData();
-  for (const [name, value] of Object.entries(fields)) data.append(name, value);
-  return data;
-}
 
 function validFields(): Record<string, string | Blob> {
   return { communityId: COMMUNITY_ID, draftId: DRAFT_ID, ...EDITED };

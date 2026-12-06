@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { listItems } from "@/test/markup";
 import { MyListingsContent } from "@/app/(app)/c/[communityId]/my-listings/my-listings-content";
 import type { CommunityAccessResult } from "@/server/auth/guards";
 import type { MyListing } from "@/server/dal/my-listings";
@@ -52,14 +53,6 @@ function mine(overrides: Partial<MyListing> = {}): MyListing {
 
 function renderFor(params: unknown) {
   return MyListingsContent({ params: Promise.resolve(params) }).then(renderToStaticMarkup);
-}
-
-/** The listing items, one string of markup each, in order. */
-function listItems(html: string): string[] {
-  return html
-    .split(/<li[\s>]/)
-    .slice(1)
-    .map((part) => part.split("</li>")[0] ?? "");
 }
 
 beforeEach(() => {

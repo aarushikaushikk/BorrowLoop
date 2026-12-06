@@ -4,6 +4,7 @@
 
 import { z } from "zod";
 import { ItemCategory, ItemCondition } from "@/generated/prisma/enums";
+import { communityIdSchema } from "@/lib/validation/community";
 
 /** Item photos must be strictly under 5 MB (PRD US-2). */
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -26,9 +27,10 @@ export function normalizeLineBreaks(value: string): string {
 /**
  * A listing (Item) id from untrusted form data, such as the new-listing draft
  * or a listing an admin is reviewing. Only checks the format; access is
- * checked in the query.
+ * checked in the query. Same opaque ID format as community IDs (as US-3's
+ * `itemIdSchema` also does), so there's one ID rule.
  */
-export const listingIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+export const listingIdSchema = communityIdSchema;
 
 /**
  * The editable listing fields as the lender submits them. Title and description

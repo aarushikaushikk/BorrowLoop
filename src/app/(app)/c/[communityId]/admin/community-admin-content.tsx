@@ -5,7 +5,7 @@ import type { ReactElement } from "react";
 import { ReviewListingForm } from "@/app/(app)/c/[communityId]/admin/review-listing-form";
 import { communityPathFor } from "@/lib/auth/routes";
 import { ITEM_CATEGORY_LABELS, ITEM_CONDITION_LABELS } from "@/lib/items/labels";
-import { formatHours, hoursWaiting, isOverReviewTarget } from "@/lib/items/review-wait";
+import { formatHours, hoursSince, isOverReviewTarget } from "@/lib/items/review-wait";
 import { getCommunityAccess } from "@/server/auth/community-access";
 import { listPendingListings, type PendingListing } from "@/server/dal/listing-review";
 import { getAdministeredCommunity } from "@/server/dal/memberships";
@@ -153,7 +153,7 @@ function PendingListingCard({
               {ITEM_CATEGORY_LABELS[listing.category]} · {ITEM_CONDITION_LABELS[listing.condition]}
             </p>
             <p>Listed by {listing.ownerName ?? "A member"}</p>
-            <p>Waiting {formatHours(hoursWaiting(listing.submittedAt, now))}</p>
+            <p>Waiting {formatHours(hoursSince(listing.submittedAt, now))}</p>
           </div>
           <p className="mt-2 whitespace-pre-line text-sm">{listing.description}</p>
         </div>

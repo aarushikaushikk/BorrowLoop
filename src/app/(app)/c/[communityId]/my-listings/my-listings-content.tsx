@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import type { ReactElement } from "react";
 import { communityPathFor, itemPathFor } from "@/lib/auth/routes";
 import { REVIEW_REASON_LABELS } from "@/lib/items/review-reasons";
-import { formatHours, hoursWaiting } from "@/lib/items/review-wait";
+import { formatHours, hoursSince } from "@/lib/items/review-wait";
 import { getCommunityAccess } from "@/server/auth/community-access";
 import { listMyListings, type MyListing } from "@/server/dal/my-listings";
 
@@ -106,7 +106,7 @@ function MyListingCard({
 
       {listing.state === "awaiting_review" && listing.submittedAt ? (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          Submitted {formatHours(hoursWaiting(listing.submittedAt, now))} ago
+          Submitted {formatHours(hoursSince(listing.submittedAt, now))} ago
         </p>
       ) : null}
 

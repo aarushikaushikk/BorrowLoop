@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { listItems } from "@/test/markup";
 import { CommunityAdminContent } from "@/app/(app)/c/[communityId]/admin/community-admin-content";
 import { REVIEW_REASON_CODES, REVIEW_REASON_LABELS } from "@/lib/items/review-reasons";
 import type { CommunityAccessResult } from "@/server/auth/guards";
@@ -160,18 +161,9 @@ function pending(overrides: Partial<PendingListing> = {}): PendingListing {
     submittedAt: hoursAgo(2),
     ownerName: "Mo",
     isOwn: false,
-    photo: { url: "https://res.cloudinary.com/demo/image/upload/v1/drill.png", width: 1200, height: 900 },
+    photo: { url: "https://res.cloudinary.com/demo/image/upload/v1/drill.png" },
     ...overrides,
   };
-}
-
-/** The queue items, one string of markup each, in order. */
-function queueItems(html: string): string[] {
-  // Split on <li> tags only: React also emits <link rel="preload"> for images.
-  return html
-    .split(/<li[\s>]/)
-    .slice(1)
-    .map((part) => part.split("</li>")[0] ?? "");
 }
 
 describe("CommunityAdminContent review queue", () => {
@@ -196,7 +188,7 @@ describe("CommunityAdminContent review queue", () => {
 
     expect(html).toMatch(/<h2[^>]*>Listings awaiting review<\/h2>/);
     expect(html).toContain("No listings are waiting for review.");
-    expect(queueItems(html)).toHaveLength(0);
+    expect(listItems(html)).toHaveLength(0);
   });
 
   it("lists items oldest first, with wait times, the over-24h badge on the old item only, and the count line", async () => {
@@ -206,7 +198,7 @@ describe("CommunityAdminContent review queue", () => {
     ]);
 
     const html = await renderFor({ communityId: COMMUNITY_ID });
-    const [oldItem = "", newItem = ""] = queueItems(html);
+    const [oldItem = "", newItem = ""] = listItems(html);
 
     expect(html).toContain("2 waiting · 1 over 24h");
     expect(oldItem).toContain("Old drill");
@@ -240,7 +232,7 @@ describe("CommunityAdminContent review queue", () => {
   it("shows each listing's details, the lender's name, and labels for category and condition", async () => {
     listPendingMock.mockResolvedValue([pending({ category: "BABY_KIDS", condition: "LIKE_NEW" })]);
 
-    const [item = ""] = queueItems(await renderFor({ communityId: COMMUNITY_ID }));
+    const [item = ""] = listItems(await renderFor({ communityId: COMMUNITY_ID }));
 
     expect(item).toContain("Cordless drill");
     expect(item).toContain("18V cordless drill with two batteries.");
@@ -253,7 +245,7 @@ describe("CommunityAdminContent review queue", () => {
   it("shows 'A member' when the lender has no name", async () => {
     listPendingMock.mockResolvedValue([pending({ ownerName: null })]);
 
-    const [item = ""] = queueItems(await renderFor({ communityId: COMMUNITY_ID }));
+    const [item = ""] = listItems(await renderFor({ communityId: COMMUNITY_ID }));
 
     expect(item).toContain("Listed by A member");
   });
@@ -261,7 +253,7 @@ describe("CommunityAdminContent review queue", () => {
   it("shows the cover photo from its stored URL", async () => {
     listPendingMock.mockResolvedValue([pending()]);
 
-    const [item = ""] = queueItems(await renderFor({ communityId: COMMUNITY_ID }));
+    const [item = ""] = listItems(await renderFor({ communityId: COMMUNITY_ID }));
 
     expect(item).toMatch(/<img[^>]*src="https:\/\/res\.cloudinary\.com\/demo\/image\/upload\/v1\/drill\.png"/);
     expect(item).toMatch(/<img[^>]*alt="Photo of Cordless drill"/);
@@ -272,7 +264,7 @@ describe("CommunityAdminContent review queue", () => {
   it("shows a 'No photo' placeholder, and no image, for a listing without a photo", async () => {
     listPendingMock.mockResolvedValue([pending({ photo: null })]);
 
-    const [item = ""] = queueItems(await renderFor({ communityId: COMMUNITY_ID }));
+    const [item = ""] = listItems(await renderFor({ communityId: COMMUNITY_ID }));
 
     expect(item).toContain("No photo");
     expect(item).not.toContain("<img");
@@ -281,7 +273,7 @@ describe("CommunityAdminContent review queue", () => {
   it("labels the admin's own listing and still offers Approve and Reject", async () => {
     listPendingMock.mockResolvedValue([pending({ isOwn: true, ownerName: "Admin" })]);
 
-    const [item = ""] = queueItems(await renderFor({ communityId: COMMUNITY_ID }));
+    const [item = ""] = listItems(await renderFor({ communityId: COMMUNITY_ID }));
 
     expect(item).toContain("Your listing");
     // Attribute order isn't fixed (React renders a form button's name last).
@@ -305,7 +297,7 @@ describe("CommunityAdminContent review queue", () => {
   it("gives each listing a review form that submits only the community, the item, a reason and a note", async () => {
     listPendingMock.mockResolvedValue([pending({ id: "clx0item0000abc" })]);
 
-    const [item = ""] = queueItems(await renderFor({ communityId: COMMUNITY_ID }));
+    const [item = ""] = listItems(await renderFor({ communityId: COMMUNITY_ID }));
     const names = [...item.matchAll(/name="([^"]+)"/g)].map((match) => match[1]);
 
     expect(new Set(names)).toStrictEqual(new Set(["communityId", "itemId", "reason", "note", "decision"]));
@@ -317,7 +309,7 @@ describe("CommunityAdminContent review queue", () => {
   it("offers every rejection reason, by its label", async () => {
     listPendingMock.mockResolvedValue([pending()]);
 
-    const [item = ""] = queueItems(await renderFor({ communityId: COMMUNITY_ID }));
+    const [item = ""] = listItems(await renderFor({ communityId: COMMUNITY_ID }));
 
     for (const code of REVIEW_REASON_CODES) {
       expect(item).toContain(`<option value="${code}">${REVIEW_REASON_LABELS[code]}</option>`);

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { form } from "@/test/form-data";
 import { ItemCategory, ItemCondition, ItemStatus } from "@/generated/prisma/enums";
 import { MAX_UPLOAD_BYTES } from "@/lib/validation/listing";
 import type { CommunityAccessResult } from "@/server/auth/guards";
@@ -61,12 +62,6 @@ function paddedPng(size: number): Uint8Array {
   const out = new Uint8Array(size);
   out.set(PNG_BYTES);
   return out;
-}
-
-function form(fields: Record<string, string | Blob>): FormData {
-  const data = new FormData();
-  for (const [name, value] of Object.entries(fields)) data.append(name, value);
-  return data;
 }
 
 function validForm(extra: Record<string, string | Blob> = {}): FormData {

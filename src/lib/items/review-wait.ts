@@ -14,9 +14,9 @@ export function isOverReviewTarget(submittedAt: Date, now: Date): boolean {
   return now.getTime() - submittedAt.getTime() > REVIEW_TARGET_MS;
 }
 
-/** Whole hours a listing has waited, floored and never negative. */
-export function hoursWaiting(submittedAt: Date, now: Date): number {
-  return Math.max(0, Math.floor((now.getTime() - submittedAt.getTime()) / HOUR_MS));
+/** Whole hours from `since` to `now`, floored and never negative. */
+export function hoursSince(since: Date, now: Date): number {
+  return Math.max(0, Math.floor((now.getTime() - since.getTime()) / HOUR_MS));
 }
 
 /** Whole hours as words: "less than an hour", "1 hour", or "26 hours". */

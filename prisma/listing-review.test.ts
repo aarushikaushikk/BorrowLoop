@@ -140,7 +140,7 @@ describe.skipIf(!testDatabaseUrl)("listing review queue (test database)", () => 
         ownerName: "mo",
         isOwn: false,
         submittedAt: new Date("2026-12-05T08:00:00Z"),
-        photo: { url: expect.stringContaining("res.cloudinary.com"), width: 1, height: 1 },
+        photo: { url: expect.stringContaining("res.cloudinary.com") },
       });
       expect(JSON.stringify(queue)).not.toContain("@example.test");
     });
