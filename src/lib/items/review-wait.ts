@@ -18,3 +18,9 @@ export function isOverReviewTarget(submittedAt: Date, now: Date): boolean {
 export function hoursWaiting(submittedAt: Date, now: Date): number {
   return Math.max(0, Math.floor((now.getTime() - submittedAt.getTime()) / HOUR_MS));
 }
+
+/** Whole hours as words: "less than an hour", "1 hour", or "26 hours". */
+export function formatHours(hours: number): string {
+  if (hours === 0) return "less than an hour";
+  return `${hours} ${hours === 1 ? "hour" : "hours"}`;
+}

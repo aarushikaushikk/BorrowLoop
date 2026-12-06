@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hoursWaiting, isOverReviewTarget, REVIEW_TARGET_MS } from "./review-wait";
+import { formatHours, hoursWaiting, isOverReviewTarget, REVIEW_TARGET_MS } from "./review-wait";
 
 // US-2 admin queue (AC5): how long a listing has waited for review. "Over 24h"
 // means now − submittedAt > 24h, so exactly 24h00m00s is not over.
@@ -40,5 +40,16 @@ describe("hoursWaiting", () => {
     ["a submittedAt in the future (never negative)", 0, after(-5)],
   ])("%s → %i", (_label, expected, now) => {
     expect(hoursWaiting(SUBMITTED, now)).toBe(expected);
+  });
+});
+
+describe("formatHours", () => {
+  it.each<[number, string]>([
+    [0, "less than an hour"],
+    [1, "1 hour"],
+    [2, "2 hours"],
+    [26, "26 hours"],
+  ])("%i → %s", (hours, expected) => {
+    expect(formatHours(hours)).toBe(expected);
   });
 });

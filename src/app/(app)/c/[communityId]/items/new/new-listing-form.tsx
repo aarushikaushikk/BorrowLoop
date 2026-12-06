@@ -28,6 +28,8 @@ const TOO_LARGE_MESSAGE ="This photo is 5 MB or larger. Please choose a smaller 
 
 const inputClass =
   "w-full rounded-xl border border-black/15 bg-white px-3 py-2 text-sm text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 aria-invalid:border-red-600 dark:border-white/20 dark:bg-zinc-900 dark:text-zinc-100";
+const noticeLinkClass =
+  "text-sm font-medium text-emerald-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:text-emerald-400";
 const buttonClass =
   "h-10 self-start rounded-full bg-emerald-700 px-5 text-sm font-medium text-white transition-colors hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-60";
 
@@ -260,13 +262,13 @@ function SavedNotice({ communityId }: { communityId: string }): ReactElement {
       <div className="flex flex-wrap gap-4">
         <Link
           href={`/c/${communityId}/my-listings`}
-          className="text-sm font-medium text-emerald-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:text-emerald-400"
+          className={noticeLinkClass}
         >
           See my listings
         </Link>
         <Link
           href={`/c/${communityId}`}
-          className="text-sm font-medium text-emerald-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:text-emerald-400"
+          className={noticeLinkClass}
         >
           Back to the community
         </Link>
