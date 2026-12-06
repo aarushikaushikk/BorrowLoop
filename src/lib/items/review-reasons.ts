@@ -4,36 +4,80 @@
 import { z } from "zod";
 
 /**
- * The fixed rejection reason codes.
- *
- * RED placeholder (Task 3): empty.
+ * The fixed rejection reason codes, stored in Item.reviewReason. The first
+ * seven are the prohibited-item categories (team decision, #7).
  */
-export const REVIEW_REASON_CODES = [] as const;
+export const REVIEW_REASON_CODES = [
+  "WEAPON", // including replicas and ammunition
+  "DRUGS", // including paraphernalia
+  "ALCOHOL_TOBACCO", // including vapes
+  "PRESCRIPTION_MEDS",
+  "HAZARDOUS",
+  "ADULT",
+  "ID_DOCUMENTS", // ID cards and other personal documents
+  "PHOTO_UNCLEAR",
+  "DETAILS_INCOMPLETE",
+  "OTHER", // requires a note
+] as const;
 
 export type ReviewReasonCode = (typeof REVIEW_REASON_CODES)[number];
 
-/**
- * Lender-facing label for each rejection reason.
- *
- * RED placeholder (Task 3): empty.
- */
-export const REVIEW_REASON_LABELS = {} satisfies Record<ReviewReasonCode, string>;
+/** Lender-facing label for each rejection reason. */
+export const REVIEW_REASON_LABELS = {
+  WEAPON: "Weapon",
+  DRUGS: "Drugs",
+  ALCOHOL_TOBACCO: "Alcohol or tobacco",
+  PRESCRIPTION_MEDS: "Prescription medication",
+  HAZARDOUS: "Hazardous item",
+  ADULT: "Adult content",
+  ID_DOCUMENTS: "ID or personal documents",
+  PHOTO_UNCLEAR: "Photo unclear",
+  DETAILS_INCOMPLETE: "Details incomplete or inaccurate",
+  OTHER: "Other",
+} as const satisfies Record<ReviewReasonCode, string>;
+
+/** Longest admin note, in characters after trimming. */
+export const REVIEW_NOTE_MAX = 500;
 
 /**
- * Longest admin note, in characters after trimming.
- *
- * RED placeholder (Task 3).
+ * The admin's optional note. Trimmed first, so a missing, empty or
+ * whitespace-only note all become `null`; anything that isn't a string is
+ * left as is and fails the string check.
  */
-export const REVIEW_NOTE_MAX = 0;
-
-/** An admin's validated decision on a listing awaiting review. */
-export type ReviewDecision =
-  | { decision: "approve" }
-  | { decision: "reject"; reason: ReviewReasonCode; note: string | null };
+const reviewNoteSchema = z.preprocess(
+  (value) => {
+    if (value === undefined || value === null) return null;
+    if (typeof value !== "string") return value;
+    const trimmed = value.trim();
+    return trimmed === "" ? null : trimmed;
+  },
+  z.string().max(REVIEW_NOTE_MAX).nullable(),
+);
 
 /**
  * Validates an admin's review decision from untrusted form input.
  *
- * RED placeholder (Task 3): rejects everything.
+ * - `approve` carries nothing else.
+ * - `reject` needs a reason from the fixed list and takes an optional note,
+ *   at most REVIEW_NOTE_MAX characters after trimming.
+ * - A note is required when the reason is OTHER. The check runs after
+ *   trimming, so a note of only spaces fails as "note required" on the `note`
+ *   field instead of being saved as empty.
  */
-export const reviewDecisionSchema = z.custom<ReviewDecision>(() => false);
+export const reviewDecisionSchema = z.discriminatedUnion("decision", [
+  z.object({ decision: z.literal("approve") }),
+  z
+    .object({
+      decision: z.literal("reject"),
+      reason: z.enum(REVIEW_REASON_CODES),
+      note: reviewNoteSchema,
+    })
+    .superRefine((value, ctx) => {
+      if (value.reason === "OTHER" && value.note === null) {
+        ctx.addIssue({ code: "custom", path: ["note"], message: "A note is required when the reason is Other." });
+      }
+    }),
+]);
+
+/** An admin's validated decision on a listing awaiting review. */
+export type ReviewDecision = z.infer<typeof reviewDecisionSchema>;

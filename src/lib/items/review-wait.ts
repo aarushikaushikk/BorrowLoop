@@ -1,31 +1,20 @@
 // How long a listing has waited for admin review (US-2). Client-safe: no
 // secrets or server-only imports.
 
-/**
- * The review target: 24 hours.
- *
- * RED placeholder (Task 3).
- */
-export const REVIEW_TARGET_MS = 0;
+/** The review target: 24 hours. */
+export const REVIEW_TARGET_MS = 24 * 60 * 60 * 1000;
+
+const HOUR_MS = 60 * 60 * 1000;
 
 /**
- * True when `now − submittedAt` is more than REVIEW_TARGET_MS.
- *
- * RED placeholder (Task 3): always false.
+ * True when `now − submittedAt` is more than REVIEW_TARGET_MS. Exactly 24
+ * hours is not over.
  */
 export function isOverReviewTarget(submittedAt: Date, now: Date): boolean {
-  void submittedAt;
-  void now;
-  return false;
+  return now.getTime() - submittedAt.getTime() > REVIEW_TARGET_MS;
 }
 
-/**
- * Whole hours a listing has waited, floored and never negative.
- *
- * RED placeholder (Task 3): always 0.
- */
+/** Whole hours a listing has waited, floored and never negative. */
 export function hoursWaiting(submittedAt: Date, now: Date): number {
-  void submittedAt;
-  void now;
-  return 0;
+  return Math.max(0, Math.floor((now.getTime() - submittedAt.getTime()) / HOUR_MS));
 }
