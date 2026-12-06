@@ -142,6 +142,24 @@ describe("reviewDecisionSchema reject", () => {
     expect(issuePaths(input)).toStrictEqual([["note"]]);
   });
 
+  // Browsers count a line break as one character for maxLength, but submit it
+  // as CRLF. The limit must count it the way the admin saw it.
+  it("counts a CRLF line break as one character, and stores it as LF", () => {
+    const note = `${"a".repeat(250)}\r\n${"b".repeat(249)}`;
+
+    expect(accepted({ decision: "reject", reason: "OTHER", note })).toStrictEqual({
+      decision: "reject",
+      reason: "OTHER",
+      note: `${"a".repeat(250)}\n${"b".repeat(249)}`,
+    });
+  });
+
+  it("still rejects a note over 500 characters once line breaks are counted as one", () => {
+    const note = `${"a".repeat(250)}\r\n${"b".repeat(250)}`;
+
+    expect(issuePaths({ decision: "reject", reason: "OTHER", note })).toStrictEqual([["note"]]);
+  });
+
   it("rejects a note that isn't a string", () => {
     expect(issuePaths({ decision: "reject", reason: "WEAPON", note: 42 })).toStrictEqual([["note"]]);
   });

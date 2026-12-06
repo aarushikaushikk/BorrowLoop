@@ -17,7 +17,7 @@ BorrowLoop is a **free community lending platform** for university students and 
 ### Goals
 
 - Make it easy to lend and borrow everyday items inside a trusted community.
-- Use AI (Claude) to cut down on friction: creating listings from a photo and finding items from a plain-language description.
+- Keep listing quick and safe: a lender adds one photo and a few details, and a community admin reviews every new listing before other members see it.
 - Keep communities safe through moderation, ratings, and strict privacy for messages and pickup locations.
 
 ### Non-goals (v1)
@@ -37,7 +37,7 @@ One account can act as **both lender and borrower**. The role depends on the act
 | --- | --- |
 | **Lender** | Lists items, manages availability (blocks dates), approves or declines loan requests, confirms hand-off (pickup) and return. |
 | **Borrower** | Searches for items, requests loans, picks up and returns items, rates lenders after return. |
-| **Community admin** | Moderates listings (including AI-flagged ones), handles user reports, manages community membership. |
+| **Community admin** | Reviews every new listing (approve, or reject with a reason), handles user reports, manages community membership. |
 
 ---
 
@@ -51,7 +51,8 @@ One account can act as **both lender and borrower**. The role depends on the act
 | Loan | A request by a borrower to borrow a specific item for a specific date range, and its lifecycle. |
 | Open request | A "wanted" post a borrower creates when search finds no match. |
 | Trust score | An aggregate of a user's ratings, shown once they have at least three ratings. |
-| Flagged listing | A listing that Claude or a member has marked for admin review. |
+| Listing awaiting review | A listing a lender has submitted that a community admin hasn't approved or rejected yet. Other members can't see it. |
+| Flagged listing | A listing a member has reported for admin review (US-8). |
 
 ---
 
@@ -106,23 +107,31 @@ Conventions:
 - Whether a user can belong to **multiple communities** in v1 and, if so, how they switch between them.
 - How the first admin of a community is created.
 
-#### US-2: AI photo-to-listing (Required · Owner: Aarushi)
+#### US-2: Photo listing with admin review (Required · Owner: Aarushi)
 
-> As a lender, I want to upload a photo of my item and get suggested listing details so that I can create a listing quickly.
+> As a lender, I want to upload a photo and fill in my listing details so that a community admin can approve it and members can borrow it.
+
+**Change (2026-12-06):** the Claude API is removed from the app (API credits). Lenders fill in listings by hand, and a community admin reviews **every** new listing before other members can see it. Design: `docs/design/US2DESIGN.md`. Issue #7 holds the acceptance criteria below.
 
 **Acceptance criteria**
-1. Accept **JPEG and PNG only**, with file size **under 5 MB**. The server validates both type and size. *(Proposed)* Type is checked by inspecting the file content, not only the declared MIME type or extension.
-2. Invalid uploads (wrong type, too large, empty, or corrupt) are **rejected with a clear message and without calling Claude** or uploading to Cloudinary.
-3. For a valid image, Claude suggests **title, category, condition, and description** within **10 seconds**. *(Proposed)* If Claude doesn't respond in time or returns malformed output, the user sees a friendly message and can fill in the form by hand.
-4. All suggestions are **editable** before saving. Nothing is published without the lender saving it.
-5. If Claude identifies the item as **prohibited or unsafe**, the listing is **flagged for admin review** (see US-8). Claude only flags. It never removes or auto-approves listings.
-6. *(Proposed)* Category and condition suggestions must be values from the app's fixed lists. Anything else is discarded.
+1. Given a JPEG or PNG **under 5 MB**, when uploaded, it is stored in Cloudinary and the lender gets an **empty details form** (title, category, condition, description). **No AI service is called.** The server checks the type by inspecting the file content, not only the declared MIME type or extension.
+2. Given a file that isn't a JPEG or PNG, is empty or corrupt, or is 5 MB or larger, when uploaded, it is **rejected with a clear error** and nothing is sent to Cloudinary.
+3. Given valid details, when the lender saves, the listing is **held for review** (not visible to other members), its **submission time is recorded**, and the lender sees "awaiting review, usually within 24 hours". Status and owner are never taken from the form.
+4. Given a community admin, when they open the admin page, they see that community's listings awaiting review, **oldest first**, with photo, details, lender name, and time waiting. Listings from other communities never appear.
+5. Given a listing waiting **more than 24 hours**, the queue marks it "Waiting over 24h". **Nothing is ever published automatically.**
+6. Given a listing awaiting review, when an admin **approves** it, it becomes visible to community members, and the admin and time are recorded.
+7. Given a listing awaiting review, when an admin **rejects** it, they must pick a **reason** (and add a note for "Other"; notes are at most 500 characters). The listing is archived, and the admin, time, reason, and note are recorded. **The decision is final**: the listing can't be edited or reviewed again.
+8. Given a user who isn't an admin of that community, when they open the queue or call approve/reject, access is denied. **Admins may review their own listings** for now; the record shows it because the reviewer is the owner.
+9. Given a lender, when they open **"My listings"**, they see only their own listings in that community, labelled awaiting review (with submission time), live, or not approved (with the **reason and note**).
+
+Out of scope, tracked separately: notifying lenders of decisions (#57), and viewing or blocking dates on listings awaiting review (#58).
+
+**Decided (2026-12-06)**
+- Prohibited items (team decision, #7): weapons (including replicas and ammunition), drugs (including paraphernalia), alcohol and tobacco (including vapes), prescription medication, hazardous items, adult content, and ID or personal documents. These are rejection reasons, alongside "Photo unclear", "Details incomplete or inaccurate", and "Other".
+- Every new listing is hidden from other members until an admin approves it. There is no automated safety check, so its failure mode no longer applies.
 
 **⚠ Needs team decision**
 - The fixed lists of categories and conditions.
-- The prohibited-items policy (for example, weapons, alcohol, prescription drugs, hazardous materials).
-- Whether a flagged listing is hidden until reviewed. The proposed default is yes: hidden from other members until an admin approves it.
-- Behavior when the safety check itself fails or times out. Options are to hold for review (fail closed) or publish and let members report it.
 - Maximum number of photos per listing.
 
 #### US-3: Availability (Required · Owner: Pranav)
@@ -155,6 +164,8 @@ Owners for Sprint 2 stories: ⚠ not yet assigned.
 4. When no available item matches, the borrower can create an **open request** describing what they need. Members of the same community can see it.
 5. When an open request is created, **lenders in the borrower's community are notified**. Notifications never go to anyone outside that community.
 6. *(Proposed)* If Claude is unavailable, search falls back to non-AI keyword results without explanations.
+
+**⚠ Needs team decision: Claude API removed.** The Claude API was removed from the app on 2026-12-06 (US-2, #7). The ranking and explanations in criteria 2, 3, and 6 depend on it, so the team needs to revisit this story.
 
 **⚠ Needs team decision**
 - How notifications are delivered (for example, in-app or email). This is undecided.
@@ -236,12 +247,14 @@ Owners for Sprint 3 stories: ⚠ not yet assigned. US-10 is optional in this spr
 > As a community admin, I want to review flagged listings so that unsafe or prohibited items are handled.
 
 **Acceptance criteria**
-1. Admins see a queue of **flagged listings** for their community only: AI flags (US-2) and member reports.
+1. Admins see a queue of **flagged listings** (member reports) for their community only. New listings are reviewed separately, in the US-2 queue.
 2. Admins can **approve** (publish or unflag) or **remove** a flagged listing.
 3. The **lender is notified** of the decision.
 4. **Every decision is logged.** *(Proposed)* Each log entry records the admin, decision, reason, and timestamp, and logs can't be edited through the app.
 5. Only admins of that community can see the queue or act on it. Everyone else gets 403.
 6. Admins handle **reports**. *(Proposed)* Members can report a listing or a user, and reports go to the same admin queue.
+
+> **Note (2026-12-06):** US-2 (#7) already adds a listing review queue on the community admin page. Every new listing waits there for approval or rejection with a reason and note, and anything waiting over 24 hours is marked. There are no AI flags any more (the Claude API is removed). US-8 can build on this queue for member reports, membership tools, and lender notifications (#57).
 
 **⚠ Needs team decision**
 - Whether removal is a soft delete (proposed) or a hard delete.
@@ -284,6 +297,8 @@ Owners for Sprint 3 stories: ⚠ not yet assigned. US-10 is optional in this spr
 
 An optional conversational assistant built on the Claude Agent SDK. It helps a borrower find an item and **drafts** a loan request, but **never submits a loan without explicit user confirmation**. See `docs/architecture.md` §9.4.
 
+**⚠ Needs team decision: Claude API removed.** The Claude API was removed from the app on 2026-12-06 (US-2, #7), and this agent depends on it.
+
 ---
 
 ## 6. Non-functional requirements
@@ -292,8 +307,8 @@ An optional conversational assistant built on the Claude Agent SDK. It helps a b
 | --- | --- |
 | Security | OWASP Top 10, with access control as the top risk. See `docs/security.md`. |
 | Privacy | Community isolation. Chats and pickup locations are visible only to loan participants. |
-| AI latency | Photo-to-listing suggestions within 10 s, with a manual fallback. |
+| Listing review time | Admins aim to decide each new listing within 24 hours, and the queue marks anything waiting longer. Nothing is published automatically. |
 | Chat latency | Messages visible within 5 s. |
 | Quality | At least 70% test coverage once tooling exists. TDD for designated stories. See `docs/testing.md`. |
-| Accessibility *(Proposed)* | Keyboard-usable forms and date pickers, with alt text for item photos (Claude can suggest it, and the lender can edit it). |
+| Accessibility *(Proposed)* | Keyboard-usable forms and date pickers, with alt text for item photos. |
 | Responsiveness *(Proposed)* | Usable on mobile browsers. |

@@ -44,13 +44,14 @@ Related documents: `docs/PRD.md`, `docs/testing.md`, `docs/security.md`, `CLAUDE
 | Database | PostgreSQL + Prisma ORM | ⚠ Hosting provider undecided. Schema coordination: Aarushi |
 | Auth | Auth.js + Google OAuth | See also `node_modules/next/dist/docs/01-app/02-guides/authentication-with-cache-components.md` |
 | Images | Cloudinary | Item photos. Owner: Aarushi |
-| AI | Anthropic TypeScript SDK, **server-side only** | Optional Claude Agent SDK for Borrow Match. Check current SDK docs for model IDs and API shapes. Don't hard-code from memory. |
 | Validation | Zod | At every boundary |
 | UI | Tailwind v4, possibly shadcn/ui | ⚠ shadcn/ui not confirmed |
 | Hosting | Vercel | |
 | CI/CD | GitHub Actions | Not set up yet. Owner: Pranav. Planned checks are in `docs/testing.md` §9 |
 
 No other technologies should be added without team agreement.
+
+The Anthropic SDK was removed on 2026-12-06 (US-2, #7): the app makes no Claude API calls. See §12 for the features that depended on it.
 
 ## 3. System overview (proposed)
 
@@ -67,12 +68,10 @@ Browser (Server Components HTML + small Client Components)
 │   3. authorize: membership/role/ownership guard                    │
 │   4. domain service (loan state machine, availability, ...)        │
 │   5. data access layer (server-only, Prisma)                       │
-│                                                                    │
-│ AI services (server-only): Anthropic SDK → Zod-parse output        │
-└───────┬───────────────────────┬───────────────────────┬────────────┘
-        ▼                       ▼                       ▼
-   PostgreSQL              Cloudinary            Anthropic API
-   (Prisma)               (item photos)            (Claude)
+└───────────────┬────────────────────────────────┬───────────────────┘
+                ▼                                ▼
+           PostgreSQL                       Cloudinary
+            (Prisma)                       (item photos)
 ```
 
 ### Proposed module layout
@@ -91,7 +90,6 @@ src/
     db/                     # Prisma client singleton
     dal/                    # data access functions, always take the authorized user
     domain/                 # pure logic: loan state machine, date overlap, trust score
-    ai/                     # Anthropic client, prompts, Zod output schemas
     images/                 # upload validation, Cloudinary client
   lib/
     validation/             # shared Zod schemas (safe for client import, no secrets)
@@ -114,13 +112,13 @@ Rules:
 | **User** | An account (Auth.js) | `id`, `name`, `email`, `image`, `createdAt` | `email` unique. Auth.js adapter tables (Account, Session, VerificationToken) are added according to Auth.js docs. |
 | **Community** | A lending group | `id`, `name`, `slug`, `timeZone`, `joinCode?`, `createdAt` | `slug` unique |
 | **Membership** | A user's membership in a community | `id`, `userId`, `communityId`, `role` (`MEMBER` \| `ADMIN`), `status` (`PENDING` \| `ACTIVE` \| `SUSPENDED` \| `REMOVED`), `joinedAt` | unique(`userId`, `communityId`) |
-| **Item** | A listing | `id`, `communityId`, `ownerId`, `title`, `description`, `category`, `condition`, `status` (`DRAFT` \| `PENDING_REVIEW` \| `ACTIVE` \| `REMOVED`), `flaggedReason?`, `createdAt`, `updatedAt` | index(`communityId`, `status`). `ownerId` must be an active member of `communityId`. |
+| **Item** | A listing | `id`, `communityId`, `ownerId`, `title`, `description`, `category`, `condition`, `status` (`DRAFT` \| `PENDING_REVIEW` \| `PUBLISHED` \| `ARCHIVED`), `flagReason?` (kept on older listings; not written since 2026-12-06), `createdAt`, `updatedAt`. Review (US-2, added 2026-12-06): `submittedAt?` (set when the lender saves; starts the review wait), `reviewedById?` (→ `User`, `onDelete: SetNull`), `reviewedAt?`, `reviewReason?` (a fixed rejection reason code), `reviewNote?` (≤ 500 chars) | index(`communityId`, `status`, `submittedAt`) for the review queue. `ownerId` must be an active member of `communityId`. |
 | **ItemPhoto** | A Cloudinary photo of an item | `id`, `itemId`, `cloudinaryPublicId`, `url`, `width`, `height`, `altText`, `position` | index(`itemId`) |
 | **Availability** | A lender-blocked date range | `id`, `itemId`, `startDate`, `endDate` (calendar dates, inclusive), `note?` | index(`itemId`, `startDate`) |
 | **Loan** | A request and its lifecycle | `id`, `itemId`, `borrowerId`, `lenderId` (copied from item owner at request time), `communityId`, `startDate`, `endDate`, `status` (`REQUESTED` \| `APPROVED` \| `PICKED_UP` \| `RETURNED` \| `DECLINED` \| `CANCELLED`), timestamps for each transition, `pickupLat?`, `pickupLng?` (US-10, private) | index(`itemId`, `status`). App-enforced: `borrowerId ≠ lenderId`, `startDate ≤ endDate`. |
 | **BorrowRequest** | An open "wanted" post (US-4). Creating one triggers a notification to community lenders | `id`, `communityId`, `requesterId`, `description`, `startDate?`, `endDate?`, `status` (`OPEN` \| `FULFILLED` \| `CLOSED`), `expiresAt?` | index(`communityId`, `status`) |
 | **Rating** | A post-return rating | `id`, `loanId`, `raterId`, `rateeId`, `score`, `comment?`, `createdAt` | unique(`loanId`, `raterId`) |
-| **Report** | A moderation item (AI flag or member report) and its decision log | `id`, `communityId`, `itemId?`, `reportedUserId?`, `reporterId?` (null for AI flags), `source` (`AI` \| `MEMBER`), `reason`, `status` (`OPEN` \| `APPROVED` \| `REMOVED` \| `DISMISSED`), `resolvedById?`, `resolvedAt?`, `resolutionNote?` | index(`communityId`, `status`) |
+| **Report** | A member report and its decision log | `id`, `communityId`, `itemId?`, `reportedUserId?`, `reporterId`, `reason`, `status` (`OPEN` \| `APPROVED` \| `REMOVED` \| `DISMISSED`), `resolvedById?`, `resolvedAt?`, `resolutionNote?` | index(`communityId`, `status`) |
 | **Conversation** | One chat per loan | `id`, `loanId`, `borrowerLastReadAt?`, `lenderLastReadAt?` | unique(`loanId`) |
 | **Message** | A chat message | `id`, `conversationId`, `senderId`, `body` (1–1,000 chars), `createdAt` | index(`conversationId`, `createdAt`) |
 
@@ -174,7 +172,7 @@ Auth.js with Google is confirmed. The approach below is proposed.
 - **Scope in the query.** Data access functions filter by the user's active community IDs, for example `where: { id, community: { memberships: { some: { userId, status: "ACTIVE" } } } }`. They never fetch by ID first and check later.
 - **Not found vs. forbidden** *(proposed)*. For resources in a community the user can't access, respond as **not found**, so the existence of other communities' data isn't revealed. Use **403** for admin pages where the user is a member but not an admin (US-1).
 - **Derived fields are set on the server.** `ownerId`, `borrowerId`, `lenderId`, `communityId`, `raterId`, and `senderId` come from the session and the database, never from form input.
-- **AI never grants access.** Claude only sees data the user is already authorized to see, and its output is filtered back to that set.
+- **AI never grants access.** No AI feature is in use. If one comes back, it only sees data the user is already authorized to see, and its output is filtered back to that set.
 
 ## 7. Availability and booking rules
 
@@ -211,24 +209,7 @@ The states and transitions are confirmed (`docs/PRD.md` US-6). The actor for eac
 
 ## 9. AI features
 
-All Anthropic calls happen in `src/server/ai/` (server-only). `ANTHROPIC_API_KEY` is read only on the server and never uses a `NEXT_PUBLIC_` prefix. Every model response is parsed with a Zod schema, and malformed, refused, or timed-out responses fall back gracefully. Model IDs and API shapes come from **current SDK docs**, not memory.
-
-### 9.1 Photo-to-listing (US-2 · Owner: Aarushi)
-
-Confirmed: JPEG/PNG under 5 MB, invalid uploads rejected without calling Claude, suggestions (title, category, condition, description) within **10 seconds**, editable by the user, and prohibited items flagged for admin review. The flow and output schema below are proposed.
-
-```
-upload → server validation (JPEG/PNG magic bytes, < 5 MB, decodable)
-       ├─ invalid → reject, no Claude call, no Cloudinary upload
-       └─ valid → Claude vision (≤ 10 s timeout)
-                  → Zod: { title, category ∈ enum, condition ∈ enum, description, altText, safety: { prohibited: boolean, reason? } }
-                  → prefill editable form
-                  → on save: Cloudinary upload + Item (status ACTIVE, or PENDING_REVIEW if flagged) + Report(source=AI) when flagged
-```
-
-- Server Actions cap request bodies at **1 MB by default** (`node_modules/next/dist/docs/01-app/02-guides/server-actions.md`). A 5 MB upload needs either `serverActions.bodySizeLimit` raised in `next.config.ts` or a route handler. ⚠ Needs team decision, and the config change needs human approval.
-- ⚠ Needs team decision: whether the image goes to Cloudinary before the Claude call (and Claude gets a URL) or after (Claude gets base64). Either way, validation happens first.
-- Text visible in the photo is untrusted input. The prompt tells Claude to treat it as content, not instructions, and safety flagging can only **add** a flag. Nothing the model says can clear one.
+The app makes no AI calls. The Claude API, the Anthropic SDK and `src/server/ai/` were removed on 2026-12-06 (US-2, #7). Photo-to-listing (formerly §9.1) is gone, and listing safety (§9.3) is now human review. §9.2 and §9.4 describe the earlier plan and need a team decision (D18). Any AI feature that comes back follows `docs/security.md` §10.
 
 ### 9.2 Natural-language matching (US-4): retrieval first, then ranking
 
@@ -249,7 +230,14 @@ Claude ranks and explains. It never decides what the user is allowed to see.
 
 ### 9.3 Listing safety (US-2 / US-8)
 
-Claude **flags** prohibited or unsafe items for admin review (confirmed). *(Proposed)* Flagging creates a `Report` with `source = AI` and sets the item to `PENDING_REVIEW`. **Only an admin** can approve or remove. Claude never auto-removes or auto-approves.
+Decided 2026-12-06 (US-2, #7; design: `docs/design/US2DESIGN.md`). There is no AI safety check: **a community admin reviews every new listing.**
+
+- Saving a listing sets `PENDING_REVIEW` and `submittedAt`. It stays hidden from other members until an admin approves it.
+- The admin page lists that community's pending listings, oldest first, and marks any waiting more than 24 hours. Missing the target never publishes anything.
+- **Approve** sets `PUBLISHED`. **Reject** sets `ARCHIVED` with a fixed reason and an optional note (required for "Other", ≤ 500 chars). Both record `reviewedById` (from the session) and `reviewedAt`.
+- Each decision is one conditional update scoped to the item, the community, `PENDING_REVIEW`, and an `ADMIN` membership for the session user. Non-admins, admins of other communities, admins demoted since loading the queue, and already-decided listings all match nothing, so decisions are final and races are safe.
+- Admins may review their own listings for now; `reviewedById = ownerId` makes it visible.
+- Lenders see each listing's state, and a rejection's reason and note, on "My listings".
 
 ### 9.4 Borrow Match agent (optional stretch)
 
@@ -293,8 +281,8 @@ Confirmed: participant-only access, 1–1,000 character messages, read-only chat
 | D3 | Overlap concurrency strategy | Exclusion constraint vs. transaction locking | Aarushi + team |
 | D4 | Community joining and multi-community membership | Invite code / approval / both | Team |
 | D5 | 403 mechanism | `forbidden()` (experimental, needs config) vs. custom | Team |
-| D6 | Upload path and 5 MB body limit | Raise `bodySizeLimit` vs. route handler. Cloudinary before or after Claude | Aarushi (US-2, Cloudinary) + team |
-| D7 | Flagged-listing visibility and safety-check failure mode | Hidden until review (proposed). Fail open or closed | Team |
+| D6 | Upload path and 5 MB body limit | **Decided 2026-12-06:** Cloudinary only, with no Claude call. Uploads go through a Server Action with `serverActions.bodySizeLimit` raised in `next.config.ts` | Aarushi (US-2, Cloudinary) + team |
+| D7 | Flagged-listing visibility and safety-check failure mode | **Decided 2026-12-06:** every new listing is hidden until an admin approves it; there is no AI safety check, so no failure mode (§9.3) | Team |
 | D8 | Chat delivery for ≤ 5 s | Polling (proposed) vs. realtime service | Team |
 | D9 | Reminder scheduling and channel | Undecided | Team |
 | D10 | Ratings direction, scale, trust score formula | Borrower → lender, 1–5, mean (proposed) | Team |
@@ -305,5 +293,6 @@ Confirmed: participant-only access, 1–1,000 character messages, read-only chat
 | D15 | Module layout (§3) | Proposal above | Team |
 | D16 | Notification delivery (US-4 open requests, US-6 reminders, US-8 moderation outcomes) | In-app, email, or both. Undecided. May need a stored entity (§4) | Team |
 | D17 | Owners for Sprint 2–3 stories and the Borrow Match agent | Not assigned | Team |
+| D18 | US-4 matching (§9.2) and the Borrow Match agent (§9.4) | ⚠ Needs team decision: Claude API removed (2026-12-06, US-2 #7). Both depend on it | Team |
 
 When a decision is made, update this table and the relevant section rather than leaving the proposal text in place.
