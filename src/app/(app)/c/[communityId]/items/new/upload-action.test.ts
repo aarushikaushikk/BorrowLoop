@@ -163,6 +163,7 @@ describe("uploadPhotoAction with a valid photo", () => {
   });
 
   it("never imports an AI module", async () => {
+    // @ts-expect-error -- the AI module was deleted in US-2 v2; tsc fails here if it comes back.
     await expect(import("@/server/ai/listing-suggestion")).rejects.toThrow();
   });
 });

@@ -1,30 +1,24 @@
 "use server";
 
 import { z } from "zod";
-import { ItemCategory, ItemCondition, ItemStatus } from "@/generated/prisma/enums";
+import { ItemCategory, ItemCondition } from "@/generated/prisma/enums";
 import { COMMUNITIES_PATH } from "@/lib/auth/routes";
 import { uploadImage } from "@/lib/cloudinary";
 import { DESCRIPTION_MAX, listingFieldsSchema, TITLE_MAX } from "@/lib/validation/listing";
-import { suggestListing, type ListingSuggestion } from "@/server/ai/listing-suggestion";
 import { getCommunityAccess } from "@/server/auth/community-access";
-import { createDraftListing, publishDraftListing } from "@/server/dal/listing-drafts";
-import { decideListingModeration } from "@/server/domain/listing-moderation";
+import { createDraftListing, submitDraftListing } from "@/server/dal/listing-drafts";
 import { UPLOAD_TYPE_ERROR, validateUpload } from "@/server/images/validate-upload";
 
-/**
- * The result shown by the photo step of the new-listing form. Never includes
- * the flag reason: moderation details stay on the server.
- */
-export type AnalyzePhotoState =
+/** The result shown by the photo step of the new-listing form. */
+export type UploadPhotoState =
   | { status: "idle" }
   | { status: "error"; message: string }
-  | { status: "ready"; draftId: string; suggestion: ListingSuggestion; manualEntry: false }
-  | { status: "ready"; draftId: string; suggestion: null; manualEntry: true };
+  | { status: "ready"; draftId: string };
 
-const ANALYZE_FAILED_MESSAGE = "We couldn't process that photo. Refresh the page and try again.";
+const UPLOAD_FAILED_MESSAGE = "We couldn't process that photo. Refresh the page and try again.";
 
-/** Draft fields when Claude gave no suggestion; the lender fills them in. */
-const MANUAL_ENTRY_FIELDS: ListingSuggestion = {
+/** Draft fields until the lender fills in the details step. */
+const PLACEHOLDER_FIELDS = {
   title: "",
   description: "",
   category: ItemCategory.OTHER,
@@ -32,31 +26,28 @@ const MANUAL_ENTRY_FIELDS: ListingSuggestion = {
 };
 
 /**
- * Validates an uploaded photo, stores it, asks Claude for listing fields, and
- * saves a DRAFT listing for the signed-in member.
+ * Validates an uploaded photo, stores it in Cloudinary, and saves a DRAFT
+ * listing with placeholder fields for the signed-in member.
  *
  * Server Actions are public POST endpoints, so this checks everything itself:
  * 1. Session and membership through the US-1 guard (`getCommunityAccess`).
  *    Signed-out callers are redirected; only `communityId` is read from the
  *    form for it, and non-members get the generic error.
  * 2. The photo is validated by content before anything leaves the server.
- * 3. The upload and the Claude call run in parallel. `suggestListing` never
- *    throws; a failed suggestion means manual entry and a held listing.
- * 4. The flag reason comes from `decideListingModeration`, never from the form,
- *    and is stored on the draft but not returned.
+ * 3. Only the photo is read from the form; no listing fields, status or owner.
  * Unexpected errors return one generic message, never internal details.
  */
-export async function analyzePhotoAction(
-  _previousState: AnalyzePhotoState,
+export async function uploadPhotoAction(
+  _previousState: UploadPhotoState,
   formData: FormData,
-): Promise<AnalyzePhotoState> {
+): Promise<UploadPhotoState> {
   const { user, access } = await getCommunityAccess({
     params: { communityId: formData.get("communityId") },
     level: "member",
     callbackPath: COMMUNITIES_PATH,
   });
   if (access.decision !== "allow") {
-    return { status: "error", message: ANALYZE_FAILED_MESSAGE };
+    return { status: "error", message: UPLOAD_FAILED_MESSAGE };
   }
 
   const photo = formData.get("photo");
@@ -69,41 +60,28 @@ export async function analyzePhotoAction(
   }
 
   try {
-    const bytes = new Uint8Array(await photo.arrayBuffer());
-    const [uploaded, result] = await Promise.all([
-      uploadImage(Buffer.from(bytes)),
-      suggestListing({ bytes, mime: validation.mime }),
-    ]);
-
-    const { flagReason } = decideListingModeration(result);
-    const fields = result.status === "ok" ? result.suggestion : MANUAL_ENTRY_FIELDS;
+    const uploaded = await uploadImage(Buffer.from(await photo.arrayBuffer()));
     const draft = await createDraftListing(
       { id: user.id },
-      { communityId: access.communityId, ...fields, flagReason, photo: uploaded },
+      { communityId: access.communityId, ...PLACEHOLDER_FIELDS, photo: uploaded },
     );
     if (draft === "not_found") {
-      return { status: "error", message: ANALYZE_FAILED_MESSAGE };
+      return { status: "error", message: UPLOAD_FAILED_MESSAGE };
     }
-
-    return result.status === "ok"
-      ? { status: "ready", draftId: draft.id, suggestion: result.suggestion, manualEntry: false }
-      : { status: "ready", draftId: draft.id, suggestion: null, manualEntry: true };
+    return { status: "ready", draftId: draft.id };
   } catch {
-    return { status: "error", message: ANALYZE_FAILED_MESSAGE };
+    return { status: "error", message: UPLOAD_FAILED_MESSAGE };
   }
 }
 
 /** Form fields that can carry a validation error on the save step. */
 export type SaveListingField = "draftId" | "title" | "description" | "category" | "condition";
 
-/**
- * The result shown by the save step. On success it says whether the listing is
- * live or held for review, never why it was held.
- */
+/** The result shown by the save step. "saved" means held for admin review. */
 export type SaveListingState =
   | { status: "idle" }
   | { status: "error"; message: string; fieldErrors?: Partial<Record<SaveListingField, string>> }
-  | { status: "saved"; outcome: "published" | "pending_review" };
+  | { status: "saved" };
 
 const SAVE_FAILED_MESSAGE = "We couldn't save your listing. Refresh the page and try again.";
 const FIX_FIELDS_MESSAGE = "Please fix the highlighted fields.";
@@ -128,18 +106,17 @@ const saveListingSchema = listingFieldsSchema.extend({
 });
 
 /**
- * Saves the lender's edited fields to their draft and publishes it, or holds
- * it for review.
+ * Saves the lender's edited fields to their draft and holds it for admin
+ * review.
  *
  * - Session and membership go through the US-1 guard first, as in
- *   `analyzePhotoAction`.
+ *   `uploadPhotoAction`.
  * - Only the five named fields are read from the form. `status`, `flagReason`,
  *   `ownerId` and the like are never read; the data layer derives the owner
- *   from the session and the status from the flag stored on the draft.
- * - A draft that doesn't match (another user's, already published, or a
+ *   from the session and always sets PENDING_REVIEW.
+ * - A draft that doesn't match (another user's, already submitted, or a
  *   removed member's) and any unexpected error both return the same generic
  *   message, so the reply never reveals whether a draft exists.
- * - On success the state says published or held for review, never why.
  */
 export async function saveListingAction(
   _previousState: SaveListingState,
@@ -174,14 +151,11 @@ export async function saveListingAction(
 
   const { draftId, ...fields } = parsed.data;
   try {
-    const result = await publishDraftListing({ id: user.id }, { itemId: draftId, ...fields });
+    const result = await submitDraftListing({ id: user.id }, { itemId: draftId, ...fields });
     if (result === "not_found") {
       return { status: "error", message: SAVE_FAILED_MESSAGE };
     }
-    return {
-      status: "saved",
-      outcome: result.status === ItemStatus.PUBLISHED ? "published" : "pending_review",
-    };
+    return { status: "saved" };
   } catch {
     return { status: "error", message: SAVE_FAILED_MESSAGE };
   }

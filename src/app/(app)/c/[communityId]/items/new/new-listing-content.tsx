@@ -42,7 +42,7 @@ export async function NewListingContent({ params }: { params: Promise<unknown> }
         </Link>
         <h1 className="text-3xl font-semibold tracking-tight">List an item</h1>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          Upload a photo and we&apos;ll suggest the details. You can change everything before saving.
+          Upload a photo, then add the details. A community admin reviews new listings before members can see them.
         </p>
       </header>
       <NewListingForm communityId={access.communityId} />

@@ -13,6 +13,3 @@ export const PROHIBITED_ITEM_CODES = [
 ] as const;
 
 export type ProhibitedItemCode = (typeof PROHIBITED_ITEM_CODES)[number];
-
-/** Stored when the safety check itself fails (timeout, refusal, bad output). */
-export const SAFETY_CHECK_FAILED = "SAFETY_CHECK_FAILED";
