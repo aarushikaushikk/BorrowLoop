@@ -144,6 +144,11 @@ describe("reviewListing", () => {
   const APPROVE: ReviewDecision = { decision: "approve" };
   const REJECT: ReviewDecision = { decision: "reject", reason: "OTHER", note: "Listed twice." };
 
+  /** Reviews ITEM_ID in COMMUNITY_ID as ADMIN. */
+  function review(decision: ReviewDecision) {
+    return reviewListing(ADMIN, { communityId: COMMUNITY_ID, itemId: ITEM_ID, decision }, getClient);
+  }
+
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
@@ -154,7 +159,7 @@ describe("reviewListing", () => {
   });
 
   it("scopes the update to the item, the community, PENDING_REVIEW, and an ADMIN membership for the session user", async () => {
-    await reviewListing(ADMIN, { communityId: COMMUNITY_ID, itemId: ITEM_ID, decision: APPROVE }, getClient);
+    await review(APPROVE);
 
     expect(updateMany).toHaveBeenCalledTimes(1);
     expect(updateMany.mock.calls[0]?.[0]?.where).toStrictEqual({
@@ -166,11 +171,7 @@ describe("reviewListing", () => {
   });
 
   it("approves: PUBLISHED, reviewedById from the session, reviewedAt now, and no reason or note", async () => {
-    const result = await reviewListing(
-      ADMIN,
-      { communityId: COMMUNITY_ID, itemId: ITEM_ID, decision: APPROVE },
-      getClient,
-    );
+    const result = await review(APPROVE);
 
     expect(updateMany.mock.calls[0]?.[0]?.data).toStrictEqual({
       status: ItemStatus.PUBLISHED,
@@ -181,11 +182,7 @@ describe("reviewListing", () => {
   });
 
   it("rejects: ARCHIVED, reviewedById from the session, reviewedAt now, the reason and the note", async () => {
-    const result = await reviewListing(
-      ADMIN,
-      { communityId: COMMUNITY_ID, itemId: ITEM_ID, decision: REJECT },
-      getClient,
-    );
+    const result = await review(REJECT);
 
     expect(updateMany.mock.calls[0]?.[0]?.data).toStrictEqual({
       status: ItemStatus.ARCHIVED,
@@ -198,11 +195,7 @@ describe("reviewListing", () => {
   });
 
   it("stores a null note for a rejection without one", async () => {
-    await reviewListing(
-      ADMIN,
-      { communityId: COMMUNITY_ID, itemId: ITEM_ID, decision: { decision: "reject", reason: "PHOTO_UNCLEAR", note: null } },
-      getClient,
-    );
+    await review({ decision: "reject", reason: "PHOTO_UNCLEAR", note: null });
 
     expect(updateMany.mock.calls[0]?.[0]?.data).toMatchObject({ reviewReason: "PHOTO_UNCLEAR", reviewNote: null });
   });
@@ -231,8 +224,6 @@ describe("reviewListing", () => {
   it("returns 'not_found' when updateMany matches nothing", async () => {
     updateMany.mockResolvedValue({ count: 0 });
 
-    await expect(
-      reviewListing(ADMIN, { communityId: COMMUNITY_ID, itemId: ITEM_ID, decision: APPROVE }, getClient),
-    ).resolves.toBe("not_found");
+    await expect(review(APPROVE)).resolves.toBe("not_found");
   });
 });

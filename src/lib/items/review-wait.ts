@@ -1,10 +1,10 @@
 // How long a listing has waited for admin review (US-2). Client-safe: no
 // secrets or server-only imports.
 
-/** The review target: 24 hours. */
-export const REVIEW_TARGET_MS = 24 * 60 * 60 * 1000;
-
 const HOUR_MS = 60 * 60 * 1000;
+
+/** The review target: 24 hours. */
+export const REVIEW_TARGET_MS = 24 * HOUR_MS;
 
 /**
  * True when `now − submittedAt` is more than REVIEW_TARGET_MS. Exactly 24

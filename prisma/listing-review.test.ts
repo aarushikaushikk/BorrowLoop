@@ -14,6 +14,8 @@ const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 
 const RUN = `rev-${randomUUID().slice(0, 8)}`;
 
+const APPROVE = { decision: "approve" } as const;
+
 const LISTING = {
   description: "A listing awaiting review.",
   category: "TOOLS" as const,
@@ -196,7 +198,7 @@ describe.skipIf(!testDatabaseUrl)("listing review queue (test database)", () => 
       const itemId = await createItem(mo, alpha);
 
       await expect(
-        reviewListing(ann, { communityId: alpha.id, itemId, decision: { decision: "approve" } }, getClient),
+        reviewListing(ann, { communityId: alpha.id, itemId, decision: APPROVE }, getClient),
       ).resolves.toBe("reviewed");
 
       const item = await readItem(itemId);
@@ -227,7 +229,7 @@ describe.skipIf(!testDatabaseUrl)("listing review queue (test database)", () => 
 
     it("returns 'not_found' for a second decision on the same item, and keeps the first", async () => {
       const itemId = await createItem(mo, alpha);
-      await reviewListing(ann, { communityId: alpha.id, itemId, decision: { decision: "approve" } }, getClient);
+      await reviewListing(ann, { communityId: alpha.id, itemId, decision: APPROVE }, getClient);
       const afterFirst = await readItem(itemId);
 
       await expect(
@@ -247,7 +249,7 @@ describe.skipIf(!testDatabaseUrl)("listing review queue (test database)", () => 
       expect(listing).toMatchObject({ id: itemId, isOwn: true });
 
       await expect(
-        reviewListing(ann, { communityId: alpha.id, itemId, decision: { decision: "approve" } }, getClient),
+        reviewListing(ann, { communityId: alpha.id, itemId, decision: APPROVE }, getClient),
       ).resolves.toBe("reviewed");
       await expect(readItem(itemId)).resolves.toMatchObject({ status: "PUBLISHED", reviewedById: ann.id });
     });
@@ -259,11 +261,11 @@ describe.skipIf(!testDatabaseUrl)("listing review queue (test database)", () => 
       const before = await readItem(itemId);
 
       await expect(
-        reviewListing(bea, { communityId: alpha.id, itemId, decision: { decision: "approve" } }, getClient),
+        reviewListing(bea, { communityId: alpha.id, itemId, decision: APPROVE }, getClient),
       ).resolves.toBe("not_found");
       // Naming her own community doesn't help: the item isn't in it.
       await expect(
-        reviewListing(bea, { communityId: beta.id, itemId, decision: { decision: "approve" } }, getClient),
+        reviewListing(bea, { communityId: beta.id, itemId, decision: APPROVE }, getClient),
       ).resolves.toBe("not_found");
       await expect(readItem(itemId)).resolves.toStrictEqual(before);
     });
@@ -273,7 +275,7 @@ describe.skipIf(!testDatabaseUrl)("listing review queue (test database)", () => 
       const before = await readItem(itemId);
 
       await expect(
-        reviewListing(mo, { communityId: alpha.id, itemId, decision: { decision: "approve" } }, getClient),
+        reviewListing(mo, { communityId: alpha.id, itemId, decision: APPROVE }, getClient),
       ).resolves.toBe("not_found");
       await expect(readItem(itemId)).resolves.toStrictEqual(before);
     });
@@ -291,7 +293,7 @@ describe.skipIf(!testDatabaseUrl)("listing review queue (test database)", () => 
       });
 
       await expect(
-        reviewListing(ann, { communityId: alpha.id, itemId, decision: { decision: "approve" } }, getClient),
+        reviewListing(ann, { communityId: alpha.id, itemId, decision: APPROVE }, getClient),
       ).resolves.toBe("not_found");
       await expect(readItem(itemId)).resolves.toStrictEqual(before);
       await expect(listPendingListings(ann, alpha.id, getClient)).resolves.toStrictEqual([]);
@@ -311,7 +313,7 @@ describe.skipIf(!testDatabaseUrl)("listing review queue (test database)", () => 
       expect(queue.map((listing) => listing.id)).toStrictEqual([itemId]);
 
       await expect(
-        reviewListing(ann, { communityId: alpha.id, itemId, decision: { decision: "approve" } }, getClient),
+        reviewListing(ann, { communityId: alpha.id, itemId, decision: APPROVE }, getClient),
       ).resolves.toBe("reviewed");
       await expect(readItem(itemId)).resolves.toMatchObject({
         status: "PUBLISHED",
