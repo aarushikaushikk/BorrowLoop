@@ -2,6 +2,7 @@
 // decision schema. Client-safe: no secrets or server-only imports.
 
 import { z } from "zod";
+import { normalizeLineBreaks } from "@/lib/validation/listing";
 
 /**
  * The fixed rejection reason codes, stored in Item.reviewReason. The first
@@ -40,15 +41,16 @@ export const REVIEW_REASON_LABELS = {
 export const REVIEW_NOTE_MAX = 500;
 
 /**
- * The admin's optional note. Trimmed first, so a missing, empty or
- * whitespace-only note all become `null`; anything that isn't a string is
- * left as is and fails the string check.
+ * The admin's optional note. Line breaks are normalized and the note trimmed
+ * first, so its length counts line breaks the way the browser did, and a
+ * missing, empty or whitespace-only note becomes `null`. Anything that isn't a
+ * string is left as is and fails the string check.
  */
 const reviewNoteSchema = z.preprocess(
   (value) => {
     if (value === undefined || value === null) return null;
     if (typeof value !== "string") return value;
-    const trimmed = value.trim();
+    const trimmed = normalizeLineBreaks(value).trim();
     return trimmed === "" ? null : trimmed;
   },
   z.string().max(REVIEW_NOTE_MAX).nullable(),
