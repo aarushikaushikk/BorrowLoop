@@ -1,10 +1,9 @@
 "use server";
 
-import { z } from "zod";
 import { ItemCategory, ItemCondition } from "@/generated/prisma/enums";
 import { COMMUNITIES_PATH } from "@/lib/auth/routes";
 import { uploadImage } from "@/lib/cloudinary";
-import { DESCRIPTION_MAX, listingFieldsSchema, TITLE_MAX } from "@/lib/validation/listing";
+import { DESCRIPTION_MAX, listingFieldsSchema, listingIdSchema, TITLE_MAX } from "@/lib/validation/listing";
 import { getCommunityAccess } from "@/server/auth/community-access";
 import { createDraftListing, submitDraftListing } from "@/server/dal/listing-drafts";
 import { UPLOAD_TYPE_ERROR, validateUpload } from "@/server/images/validate-upload";
@@ -102,7 +101,7 @@ function isSaveListingField(value: unknown): value is SaveListingField {
 
 /** The save form: the shared listing fields plus the draft being saved. */
 const saveListingSchema = listingFieldsSchema.extend({
-  draftId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+  draftId: listingIdSchema,
 });
 
 /**

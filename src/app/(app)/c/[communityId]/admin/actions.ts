@@ -1,9 +1,9 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { z } from "zod";
 import { COMMUNITIES_PATH } from "@/lib/auth/routes";
 import { reviewDecisionSchema } from "@/lib/items/review-reasons";
+import { listingIdSchema } from "@/lib/validation/listing";
 import { getCommunityAccess } from "@/server/auth/community-access";
 import { reviewListing } from "@/server/dal/listing-review";
 
@@ -15,9 +15,6 @@ export type ReviewListingState =
 
 const REVIEW_FAILED_MESSAGE = "We couldn't save that decision. Refresh the page and try again.";
 const REVIEW_INVALID_MESSAGE = "Choose a reason, and add a note of up to 500 characters (required for Other).";
-
-/** The listing being decided; same id format as the new-listing draftId. */
-const itemIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 
 /**
  * Records a community admin's decision on a listing awaiting review, then
@@ -48,7 +45,7 @@ export async function reviewListingAction(
     return { status: "error", message: REVIEW_FAILED_MESSAGE };
   }
 
-  const itemId = itemIdSchema.safeParse(formData.get("itemId"));
+  const itemId = listingIdSchema.safeParse(formData.get("itemId"));
   if (!itemId.success) {
     return { status: "error", message: REVIEW_FAILED_MESSAGE };
   }

@@ -15,6 +15,13 @@ export const TITLE_MAX = 100;
 export const DESCRIPTION_MAX = 1000;
 
 /**
+ * A listing (Item) id from untrusted form data, such as the new-listing draft
+ * or a listing an admin is reviewing. Only checks the format; access is
+ * checked in the query.
+ */
+export const listingIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+
+/**
  * The editable listing fields as the lender submits them. Title and description
  * are trimmed, then length-checked; category and condition must be values of
  * the Prisma enums.
