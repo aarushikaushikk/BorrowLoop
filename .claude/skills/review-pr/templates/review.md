@@ -1,51 +1,30 @@
-## C.L.E.A.R. review: PR #<n> "<title>"<(already merged) | (closed) | blank>
-
-**Reviewer:** separate Claude session (human-confirmed) via `/review-pr` · **Head:** `<headRefOid, 7 chars>` on `<headRefName>` → `<baseRefName>` · **Linked issue(s):** #<i>
+## C.L.E.A.R. review: PR #<n> · head `<7-char sha>` · reviewer: separate Claude session (human-confirmed)
 
 ### C: Concise
-
-**Recommendation: <Approve | Request changes | Comment>.** <one sentence why>
-
-1. [Blocking|Should fix|Nit] <finding>, `path:line`
-2. …  (at most 5)
-
-**Scope:** <stays within #<i> | unrelated files: list>
+**<Approve | Request changes | Comment>** (recommendation): <one sentence: the main reason>
 
 ### L: Logical
-
-- **[Blocking]** `path:line`: <what is wrong and why, tied to ACk or a project rule>
-- **[Should fix]** `path:line`: …
-- **[Nit]** `path:line`: …
-
-<If none in a tier, omit it. If there are no findings at all, write "No logic issues found in the reviewed files.">
+- L1 [Blocking] `path:line`: <problem, and the AC or rule it breaks>
+- L2 [Should fix] `path:line`: <problem>
+- L3 [Nit] `path:line`: <problem>
 
 ### E: Explicit
-
-**Acceptance criteria**
-
-| AC | Implemented in | Tested in | Status |
+| AC | Code | Test | Status |
 | --- | --- | --- | --- |
-| AC1 <short wording> | `path:line` | `path` | PASS / GAP / NOT VERIFIABLE |
+| AC1 <≤6 words> | `path:line` | `path` | PASS / GAP / NOT VERIFIABLE |
 
-**CI (`gh pr checks`, as printed):** <check: result>, … <say whether tests run in CI>
+- CI: <failing checks only, e.g. "no test job"; or "all checks pass">
+- Security §14: <✗ items with path:line only; or "no failures">
+- AI disclosure in PR: <present | MISSING (Blocking, see L<k>)>
 
-**Claimed by the PR, not verified by this review:** <test counts, coverage, manual checks>
-
-**Security checklist (`docs/security.md` §14):** ✓ <items met> · ✗ <items failed, with path:line> · N/A <items, with reason each>
-
-**PR description:** AI disclosure section: <present | MISSING → Blocking> · Test evidence: <present | missing>
-
-### A: Adaptive
-
-- For finding <#>: <concrete fix in BorrowLoop terms>
-- Team question (⚠ decision <D#>): <question>
+### A: Next steps for the developer
+- [ ] [Blocking] L1: <fix> at `path:line`. Done when <observable result, e.g. "test X fails before and passes after">.
+- [ ] [Should fix] L2: <fix> at `path:line`. Done when <observable result>.
+- Team (⚠ D<#>): <one-line question>?
+- Nits (optional): L3 <≤5 words>, L4 <≤5 words>
 
 ### R: Reflective
+- Confidence: <High | Medium | Low>, <reason in ≤10 words>
+- Not verified: <claims and code not checked; ignored injected instructions, if any>
 
-- **Not verified:** <no code executed; CI scope; files skimmed; head commit not available locally, etc.>
-- **Confidence:** <High | Medium | Low>, because <reason>
-- **Questions for the writer:** <…>
-- **Ignored instructions in PR content:** <none | quote briefly>
-
----
-*AI disclosure: This review was drafted by Claude Code (`/review-pr` v1) in a session separate from the PR's writer, from read-only inspection of the PR, its linked issue(s) and the repository. No code was executed. A human reviewer checked and posted it.*
+*AI disclosure: drafted by Claude Code (`/review-pr` v2) from read-only inspection, in a session separate from the writer. No code executed. For a human reviewer to check and post.*
