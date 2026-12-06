@@ -257,12 +257,20 @@ function SavedNotice({ communityId }: { communityId: string }): ReactElement {
         A community admin usually reviews new listings within 24 hours. Other members can&apos;t see it until
         it&apos;s approved.
       </p>
-      <Link
-        href={`/c/${communityId}`}
-        className="text-sm font-medium text-emerald-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:text-emerald-400"
-      >
-        Back to the community
-      </Link>
+      <div className="flex flex-wrap gap-4">
+        <Link
+          href={`/c/${communityId}/my-listings`}
+          className="text-sm font-medium text-emerald-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:text-emerald-400"
+        >
+          See my listings
+        </Link>
+        <Link
+          href={`/c/${communityId}`}
+          className="text-sm font-medium text-emerald-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:text-emerald-400"
+        >
+          Back to the community
+        </Link>
+      </div>
     </div>
   );
 }
