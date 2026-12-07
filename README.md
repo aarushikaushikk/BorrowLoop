@@ -20,6 +20,10 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## MCP servers
+
+Claude Code connects to a project-scoped **Playwright MCP** server (`.mcp.json`) that drives a real browser against the local dev server, to check acceptance criteria. Setup and how to reproduce it: [`docs/mcp/playwright-mcp.md`](docs/mcp/playwright-mcp.md).
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:
