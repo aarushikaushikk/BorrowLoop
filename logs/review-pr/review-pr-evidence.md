@@ -47,13 +47,46 @@
 5. **Premature disclosure claim.** The template footer says "A human reviewer checked and posted it" before any human has done so.
 6. **Length.** L repeats the C findings and adds a long "checked and found correct" paragraph. The whole review is around 120 lines.
 
-### 2b. Real run by the human in a fresh session
+### 2b. Real run by the human in a fresh session, 2026-12-05
 
-_Pending: `/review-pr 47` (or another PR) in a new Claude session. This exercises the independence gate and the real invocation._
+**Setup:** I ran `/review-pr 47` (v1) myself in a new Claude Code session, 20:57–21:03 local time. This is the first run that exercises the real invocation and the independence gate. Annotated log: [`pr-47-review-v1.md`](pr-47-review-v1.md).
 
-## 3. Writer/reviewer PRs (issue #26 AC1–AC3)
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Independence gate | **PASS** | The skill's first step asked whether this session wrote or edited PR #47. I answered "No, this is a separate reviewer session" |
+| Course C.L.E.A.R. headings | **PASS** | "C: Concise", "L: Logical", "E: Explicit", "A: Adaptive", "R: Reflective" |
+| Writer PR AI disclosure checked | **PASS** | "AI disclosure section: present" |
+| Read-only | **PASS** | Only `gh pr view`, `gh issue view`, `gh pr diff` and `git cat-file -e`. Nothing posted |
+| Verdict | — | **Request changes**: AC3's borrower notification is a no-op stub, and CI doesn't run the tests |
+| Length | **WEAK** | 96 lines, 12,557 characters, printed in full in the terminal. The top findings appear twice (in C and again in L) |
+| Output location | **WEAK** | `$TMPDIR/borrowloop-review-pr/pr-47-20261205-2058.md`, outside the project and easy to lose |
+| Footer | **FAIL** | "A human reviewer checked and posted it", written before I had done either |
+
+I posted the review on PR #47 as a [comment](https://github.com/aarushikaushikk/BorrowLoop/pull/47#issuecomment-7451194482) at 21:03. The weak and failed rows are the same problems the pre-check found (§2a gaps 5 and 6), and they became v2.
+
+## 3. v2 runs
+
+Both runs were in a fresh session that hadn't written the PR. Annotated logs: [`pr-47-review-v2.md`](pr-47-review-v2.md) and [`pr-59-review-v2.md`](pr-59-review-v2.md). The skill was built and upgraded in [`review-pr-skill-v1.md`](review-pr-skill-v1.md) and [`review-pr-skill-v2.md`](review-pr-skill-v2.md).
+
+| Check | PR #47 (2026-12-06, 15:46) | PR #59 (2026-12-06, 15:59) |
+| --- | --- | --- |
+| Independence gate | **PASS**, answered "No" | **PASS**, answered "No" (written in a different session) |
+| Review file in gitignored `pr-reviews/` | **PASS**, `pr-reviews/pr-47-20261206-1546.md` | **PASS**, `pr-reviews/pr-59-20261206-1559.md` |
+| Terminal shows only verdict, next steps and file path | **PASS** | **PASS** |
+| "A: Next steps" checklist with "done when" | **PASS** | **PASS** |
+| Writer PR AI disclosure checked | **PASS**, "present" | **PASS**, "present" |
+| At most 40 lines | **WEAK**, 41 lines (34 non-blank) | **WEAK**, 44 lines (37 non-blank) |
+| Review file is the only write | **FAIL**, the PR diff was also saved to the session scratchpad | **FAIL**, same |
+| Verdict | **Request changes**, same as v1 | **Comment**: all nine ACs met; the manual browser check and EXIF handling still open |
+
+Compared with v1 on PR #47, v2 kept the same recommendation and both main findings in well under half the length. The two weak or failed rows, plus the open items in the CHANGELOG, are the starting point for v3.
+
+## 4. Writer/reviewer PRs (issue #26 AC1–AC3)
+
 
 | PR | Writer session | Reviewer session | C.L.E.A.R. review posted (link) | Writer AI disclosure |
 | --- | --- | --- | --- | --- |
-| #… | | separate session, `/review-pr` | | |
-| #… | | separate session, `/review-pr` | | |
+| #47 "feat: US5 - Request and approve a loan (#11)" | Pranav's own Claude Code session | Separate session, `/review-pr 47` (v1, then v2) | [v1 comment](https://github.com/aarushikaushikk/BorrowLoop/pull/47#issuecomment-7451194482), [v2 comment](https://github.com/aarushikaushikk/BorrowLoop/pull/47#issuecomment-7466586438) | Present |
+| #59 "US-2: manual listings with admin review (remove Claude) (#7)" | My US-2 coding session ([`us-02-update-implementation.md`](../us-02-update/us-02-update-implementation.md)) | Separate session, `/review-pr 59` (v2) | [v2 comment](https://github.com/aarushikaushikk/BorrowLoop/pull/59#issuecomment-7466701849) | Present |
+
+The reviews were posted as PR comments by me, not as formal GitHub reviews, because our team rules don't let Claude write to GitHub.

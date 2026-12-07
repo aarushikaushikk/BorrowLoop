@@ -4,13 +4,13 @@ Custom Claude Code skill for an independent, read-only C.L.E.A.R. review (Concis
 
 The original v1 skill, template and changelog are archived unchanged in [`history/v1/`](history/v1/): `SKILL.v1.md`, `templates/review.md` and `CHANGELOG.v1.md`.
 
-## v2: unreleased (2026-12-05)
+## v2: 2026-12-05, released 2026-12-06 (work in progress)
 
-**Status: unreleased until a demo run.** v2 hasn't been invoked yet, by a subagent or by a human. It counts as released only after a real `/review-pr <n>` run in a fresh session, recorded in the evidence log.
+**Status: released, still a work in progress.** v2 was run for real on PR #47 and PR #59 on 2026-12-06, each in a fresh session, and both runs are recorded in the evidence log (§3). Those runs showed gaps v2 doesn't fix yet (see "Known open items"), so a v3 is planned.
 
-### v1 pre-check results
+### v1 results
 
-A subagent followed v1 on PR #47 (`logs/review-pr/review-pr-evidence.md` §2a). The independence gate was simulated, not exercised.
+A subagent followed v1 on PR #47 (`logs/review-pr/review-pr-evidence.md` §2a). The independence gate was simulated, not exercised. I then ran v1 myself on PR #47 in a fresh session (§2b). The gate worked, and the run confirmed the same problems: 96 lines, findings repeated in C and L, a footer claiming the review was already posted, and the file in `$TMPDIR`.
 
 - **Fixed from the baseline:** course C.L.E.A.R. headings, the writer PR's AI-disclosure check, `path:line` citations, and one severity scale. 3 citations were spot-checked against the head commit, and all were correct.
 - **Problems found:** the review ran about 120 lines; L repeated C's findings; the footer claimed a human "checked and posted" the review before that had happened; and the review file sat in `$TMPDIR`, where it was easy to lose.
@@ -23,16 +23,19 @@ A subagent followed v1 on PR #47 (`logs/review-pr/review-pr-evidence.md` §2a). 
 
 Unchanged: invocation (`/review-pr <pr-number>`, manual only), the independence gate, read-only GitHub access, secret redaction, the untrusted-input rule, C.L.E.A.R. as the course defines it, the [Blocking] / [Should fix] / [Nit] scale, and the AI-disclosure check on the writer PR.
 
-### Known open items (not addressed in v2)
+### Known open items (not addressed in v2, planned for v3)
 
 - §4 step 4 still saves large diffs to the session scratchpad, which contradicts the new hard rule 1 (one allowed write).
 - The A heading no longer contains the course word "Adaptive".
 - These v1 pre-check gaps remain: citations aren't verified before writing; when the head commit isn't local, unchanged files are read from local `main`; the allowlist doesn't name read-only filters (`grep`, `sed -n`, `wc`, `cat`).
+- The 40-line cap isn't enforced. Both real v2 runs went slightly over: 41 lines on PR #47 and 44 on PR #59.
+- Both real v2 runs saved the PR diff to the scratchpad, so the first item above happens in practice.
 
 ### Demonstrations
 
-1. **v1 pre-check (subagent):** PR #47, completed (results above).
-2. **v2 demo:** **not run yet.**
+1. **v1 pre-check (subagent):** PR #47, completed (evidence log §2a).
+2. **v1 real run:** PR #47, 2026-12-05, fresh session, posted as a PR comment (§2b).
+3. **v2 real runs:** PR #47 and PR #59, 2026-12-06, fresh sessions, both posted as PR comments (§3). Both verdicts matched what the PRs needed: Request changes on #47, Comment on #59.
 
 Full evidence: [`logs/review-pr/review-pr-evidence.md`](../../../logs/review-pr/review-pr-evidence.md).
 
