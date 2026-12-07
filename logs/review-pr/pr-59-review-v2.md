@@ -101,7 +101,7 @@
   review file before you post it.
 ```
 
-> **Annotation:** I asked what the phrase meant. Claude admitted the sentence was garbled and explained it as findings L2 and L3. L2 is the unfilled "[done / pending]" placeholder for the manual browser check in my PR body. L3 is EXIF/GPS data that may be kept on uploaded photos. Claude was clear that this code predates my PR and that it can't see whether Cloudinary strips metadata at the account level. It also reminded me I could edit the review file before posting. I posted the review on PR #59 as a comment at 16:05. I answered L2 by doing the manual browser check myself with Playwright MCP, driving the full US-2 flow (`playwright-mcp.md`).
+> **Annotation:** I asked what the phrase meant. Claude admitted the sentence was garbled and explained it as findings L2 and L3. L2 is the unfilled "[done / pending]" placeholder for the manual browser check in my PR body. L3 is EXIF/GPS data that may be kept on uploaded photos. Claude was clear that this code predates my PR and that it can't see whether Cloudinary strips metadata at the account level. It also reminded me I could edit the review file before posting. I posted the review on PR #59 as a comment at 16:05. I answered L2 by doing the manual browser check myself with Playwright MCP, driving the full US-2 flow (`../playwright-mcp/playwright-mcp.md`).
 
 ---
 
@@ -162,4 +162,4 @@
 
 **What to watch.** v2's terminal output is only the verdict and the next steps, so an unclear verdict sentence needed a follow-up question. The file is 44 lines (37 non-blank), over the 40-line cap. As in the PR #47 run, the session saved the PR diff to its scratchpad despite the one-write rule. The tests-not-in-CI finding is the same one as on PR #47.
 
-**What isn't verified, and follow-ups.** The reviewer ran no code, and PASS rows are from reading the code only. Whether photos really keep GPS data needs a check of the Cloudinary account settings. That EXIF question (L3) is the follow-up from this review. The manual browser check (L2) is done and logged in `playwright-mcp.md`.
+**What isn't verified, and follow-ups.** The reviewer ran no code, and PASS rows are from reading the code only. Whether photos really keep GPS data needs a check of the Cloudinary account settings. That EXIF question (L3) is the follow-up from this review. The manual browser check (L2) is done and logged in `../playwright-mcp/playwright-mcp.md`.

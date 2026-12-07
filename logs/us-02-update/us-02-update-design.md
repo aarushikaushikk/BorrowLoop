@@ -8,7 +8,7 @@
 ## How to read this log
 
 - **This log is one part of a longer session.** I also used session `b6480623` later, as my reviewer and prompt-writer while the code was written. This log covers only the design part. The code itself was written in a separate session, logged in `us-02-update-implementation.md`.
-- US-2 was first built with Claude-generated listing suggestions; that work is in `us-02.md`.
+- US-2 was first built with Claude-generated listing suggestions; that work is in `../us-02.md`.
 - Transcript sections (in code blocks) were rendered from the session's JSONL file in the same export style as my earlier logs: `❯` is my prompt and `⏺` is Claude. Wording and order are unchanged.
 - Claude's internal reasoning isn't shown. Collapsed tool calls ("ctrl+o to expand") stay collapsed. Where I checked the JSONL to see what a collapsed call did, the annotation says so.
 - Lines ending in "· summary" are Claude's end-of-turn recap, and "Next step:" lines are the desktop app's next-step box.

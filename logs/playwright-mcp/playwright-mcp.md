@@ -511,7 +511,7 @@ Merged into `main` through PR #60. The commit message I used dropped the `docs(m
 
 ## Reflection on the workflow
 
-**What the MCP connection added.** Our unit and database tests already covered US-2, but nothing had driven the real app in a browser. This run was also the manual browser check for my US-2 update in PR #59, which the `/review-pr` review had flagged (finding L2 in `pr-59-review-v2.md`). Playwright MCP let Claude check the acceptance criteria against the running dev server, with screenshots, page snapshots and console output as evidence. It also caught a small doc mistake (the button label) that no test would have found.
+**What the MCP connection added.** Our unit and database tests already covered US-2, but nothing had driven the real app in a browser. This run was also the manual browser check for my US-2 update in PR #59, which the `/review-pr` review had flagged (finding L2 in `../review-pr/pr-59-review-v2.md`). Playwright MCP let Claude check the acceptance criteria against the running dev server, with screenshots, page snapshots and console output as evidence. It also caught a small doc mistake (the button label) that no test would have found.
 
 **What I directed rather than accepted.** I chose Playwright and the project scope, ran `claude mcp add` myself, did the Google sign-in myself, and decided to run the demo in the same session. Claude's plan kept sign-in manual instead of adding a test-only login, which matches our open D14 decision.
 

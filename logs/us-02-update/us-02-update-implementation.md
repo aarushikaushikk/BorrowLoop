@@ -3834,7 +3834,7 @@
   the plan if you want.
 ````
 
-> **Annotation:** I had opened PR #59 and gave Claude the link. It checked read-only and found that GitHub still showed the older description and that my local merge commit `b3b7fd0` hadn't been pushed. It gave me `git push` and `gh pr edit` and left the "Manual browser check" line for me to fill in. I did that check myself afterwards with Playwright MCP, driving the whole US-2 flow in a real browser (`playwright-mcp.md`).
+> **Annotation:** I had opened PR #59 and gave Claude the link. It checked read-only and found that GitHub still showed the older description and that my local merge commit `b3b7fd0` hadn't been pushed. It gave me `git push` and `gh pr edit` and left the "Manual browser check" line for me to fill in. I did that check myself afterwards with Playwright MCP, driving the whole US-2 flow in a real browser (`../playwright-mcp/playwright-mcp.md`).
 
 ## Commit history (`feature/Update-US2`, PR #59)
 
@@ -3895,7 +3895,7 @@ Notes on the labels (`␣` marks a leading space in the stored message):
 
 **Mistakes and how they were handled.** Claude's first Task 3 RED failed on missing modules. It reported the "full unit suite" counts in Tasks 1–7 without saying that they included the database suites, and only admitted this in Task 9. That led to the `test` / `test:db` split. In the hindsight review it named its own slips: the form-reset fix applied to one form but not the other, and the id regex copied a third time. Its first fix for bug 1 didn't work, and one of its tests passed for the wrong reason. Both were caught and explained in the reports. On my side, the commit messages are inconsistent: missing prefixes, leading spaces, `(#7)` dropped, and the Task 8 doc edits folded into a test commit.
 
-**Manual check.** Nobody tried the flow in a browser during this session. I did the manual browser check afterwards with Playwright MCP: submitting a listing, the review queue, approving it, and seeing it live on the community page and in My listings all passed. That run is logged in `playwright-mcp.md`.
+**Manual check.** Nobody tried the flow in a browser during this session. I did the manual browser check afterwards with Playwright MCP: submitting a listing, the review queue, approving it, and seeing it live on the community page and in My listings all passed. That run is logged in `../playwright-mcp/playwright-mcp.md`.
 
 **What isn't verified.** The CRLF line-break problem was guarded against but not reproduced in a real browser. EXIF stripping wasn't checked. Apart from the final `test:db` run I pasted in section 31, my database runs after each task aren't shown in this transcript. The subagent's full review is only in the JSONL. This log shows Claude's summary of it.
 
