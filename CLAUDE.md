@@ -72,6 +72,8 @@ Ownership for Sprint 2, Sprint 3, and the Borrow Match agent is **undecided**. D
 - `npm run test:db`: database suites (`prisma/**`) against the test database. The human runs these.
 - `npm run test:coverage`: both, with coverage.
 
+**MCP:** the project-scoped Playwright MCP server (`.mcp.json`) drives a browser against the **local dev server only**. Setup, the manual Google sign-in step, and safety rules are in `docs/mcp/playwright-mcp.md`.
+
 Don't install dependencies (test tooling included) unless the human asks you to.
 
 ## Stack and non-default configuration (current)

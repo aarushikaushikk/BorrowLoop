@@ -46,3 +46,7 @@ next-env.d.ts
 
 # /review-pr skill output (paste-ready reviews, posted to GitHub by a human)
 /pr-reviews/
+
+# Playwright MCP raw output (screenshots, traces, console logs).
+# Curated, redacted screenshots are copied into docs/mcp/screenshots/.
+/.playwright-mcp/
