@@ -1,12 +1,19 @@
 import "server-only";
 import type { PrismaClient } from "@/generated/prisma/client";
-import { CommunityRole, ItemStatus, type ItemCategory, type ItemCondition } from "@/generated/prisma/enums";
+import {
+  CommunityRole,
+  ItemStatus,
+  NotificationType,
+  type ItemCategory,
+  type ItemCondition,
+} from "@/generated/prisma/enums";
 import type { ReviewDecision } from "@/lib/items/review-reasons";
 import type { AuthenticatedUser } from "@/server/auth/guards";
 import { getDb } from "@/server/db/client";
+import { prismaNotifier, type Notifier } from "@/server/notifications/notifier";
 
 /** The Prisma delegates the review queue uses. */
-type ReviewDb = Pick<PrismaClient, "item">;
+type ReviewDb = Pick<PrismaClient, "item" | "$transaction">;
 
 /** A listing awaiting review, as shown to a community admin. No owner email. */
 export type PendingListing = {
@@ -93,11 +100,17 @@ export async function listPendingListings(
  *   server's current time. Approve sets PUBLISHED; reject sets ARCHIVED with
  *   the reason and note. Nothing else is read from the input.
  * - An admin may review their own listing; `reviewedById = ownerId` records it.
+ * - In the same transaction, the listing's owner gets a LISTING_APPROVED or
+ *   LISTING_REJECTED notification (#57). The recipient is read from the item
+ *   row, never from input. If notifying fails, the decision rolls back. The
+ *   reason and note aren't copied: they're final on the item and joined in
+ *   when the notification is shown.
  */
 export async function reviewListing(
   user: AuthenticatedUser,
   input: { communityId: string; itemId: string; decision: ReviewDecision },
   getClient: () => ReviewDb = getDb,
+  notifier: Notifier = prismaNotifier,
 ): Promise<"reviewed" | "not_found"> {
   const reviewed = { reviewedById: user.id, reviewedAt: new Date() };
   const { decision } = input;
@@ -106,9 +119,25 @@ export async function reviewListing(
       ? { status: ItemStatus.PUBLISHED, ...reviewed }
       : { status: ItemStatus.ARCHIVED, ...reviewed, reviewReason: decision.reason, reviewNote: decision.note };
 
-  const { count } = await getClient().item.updateMany({
-    where: { id: input.itemId, ...adminScope(user, input.communityId) },
-    data,
+  return getClient().$transaction(async (tx) => {
+    const { count } = await tx.item.updateMany({
+      where: { id: input.itemId, ...adminScope(user, input.communityId) },
+      data,
+    });
+    if (count === 0) {
+      return "not_found" as const;
+    }
+
+    const { ownerId } = await tx.item.findUniqueOrThrow({
+      where: { id: input.itemId },
+      select: { ownerId: true },
+    });
+    await notifier.notify(tx, {
+      type: decision.decision === "approve" ? NotificationType.LISTING_APPROVED : NotificationType.LISTING_REJECTED,
+      userId: ownerId,
+      communityId: input.communityId,
+      itemId: input.itemId,
+    });
+    return "reviewed" as const;
   });
-  return count === 0 ? "not_found" : "reviewed";
 }
