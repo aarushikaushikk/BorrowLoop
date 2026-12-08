@@ -1,6 +1,7 @@
 import "server-only";
 import type { PrismaClient } from "@/generated/prisma/client";
-import type { ReviewReasonCode } from "@/lib/items/review-reasons";
+import { ItemStatus, NotificationType } from "@/generated/prisma/enums";
+import { REVIEW_REASON_CODES, type ReviewReasonCode } from "@/lib/items/review-reasons";
 import type { AuthenticatedUser } from "@/server/auth/guards";
 import { getDb } from "@/server/db/client";
 
@@ -36,27 +37,114 @@ export type NotificationView = NotificationBase &
 /** How many notifications the page shows at most. */
 export const NOTIFICATIONS_LIMIT = 50;
 
-// RED stubs (#57 step 3): not implemented yet.
+/** Only `user`'s notifications, in communities they still belong to. */
+function userScope(user: AuthenticatedUser) {
+  return { userId: user.id, community: { memberships: { some: { userId: user.id } } } };
+}
 
+/** A stored reason from the fixed list, or null for anything else (such as older codes). */
+function toReviewReason(value: string | null): ReviewReasonCode | null {
+  return REVIEW_REASON_CODES.find((code) => code === value) ?? null;
+}
+
+/**
+ * Lists `user`'s notifications, newest first, at most `limit`.
+ *
+ * - Scoped in the query: `userId` is the session user, and the notification's
+ *   community must still have a membership for them, so someone who left or
+ *   was removed stops seeing that community's notifications.
+ * - The content is joined in from the listing: its title, the lender's name
+ *   (never an email), and for a rejection the final reason and note.
+ * - A notification whose listing is gone is skipped.
+ */
 export async function listNotifications(
-  _user: AuthenticatedUser,
-  _getClient: () => NotificationsDb = getDb,
-  _limit: number = NOTIFICATIONS_LIMIT,
+  user: AuthenticatedUser,
+  getClient: () => NotificationsDb = getDb,
+  limit: number = NOTIFICATIONS_LIMIT,
 ): Promise<NotificationView[]> {
-  return [];
+  const rows = await getClient().notification.findMany({
+    where: userScope(user),
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: limit,
+    select: {
+      id: true,
+      type: true,
+      createdAt: true,
+      readAt: true,
+      community: { select: { id: true, name: true } },
+      item: {
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          reviewReason: true,
+          reviewNote: true,
+          owner: { select: { name: true } },
+        },
+      },
+    },
+  });
+
+  return rows.flatMap((row): NotificationView[] => {
+    const { item } = row;
+    if (!item) {
+      return [];
+    }
+    const base = { id: row.id, createdAt: row.createdAt, read: row.readAt !== null, community: row.community };
+    switch (row.type) {
+      case NotificationType.LISTING_SUBMITTED:
+        return [
+          {
+            ...base,
+            kind: "listing_submitted",
+            listing: {
+              id: item.id,
+              title: item.title,
+              lenderName: item.owner.name,
+              awaitingReview: item.status === ItemStatus.PENDING_REVIEW,
+            },
+          },
+        ];
+      case NotificationType.LISTING_APPROVED:
+        return [{ ...base, kind: "listing_approved", listing: { id: item.id, title: item.title } }];
+      case NotificationType.LISTING_REJECTED:
+        return [
+          {
+            ...base,
+            kind: "listing_rejected",
+            listing: {
+              id: item.id,
+              title: item.title,
+              reason: toReviewReason(item.reviewReason),
+              note: item.reviewNote,
+            },
+          },
+        ];
+    }
+  });
 }
 
+/** Counts `user`'s unread notifications, with the same scope as the list. */
 export async function countUnreadNotifications(
-  _user: AuthenticatedUser,
-  _getClient: () => NotificationsDb = getDb,
+  user: AuthenticatedUser,
+  getClient: () => NotificationsDb = getDb,
 ): Promise<number> {
-  return 0;
+  return getClient().notification.count({ where: { ...userScope(user), readAt: null } });
 }
 
+/**
+ * Marks `user`'s unread notifications created up to `upTo` as read, and
+ * returns how many it marked. A notification that arrives after the page
+ * was loaded stays unread. Only `readAt` (the server's current time) is written.
+ */
 export async function markNotificationsRead(
-  _user: AuthenticatedUser,
-  _upTo: Date,
-  _getClient: () => NotificationsDb = getDb,
+  user: AuthenticatedUser,
+  upTo: Date,
+  getClient: () => NotificationsDb = getDb,
 ): Promise<number> {
-  return 0;
+  const { count } = await getClient().notification.updateMany({
+    where: { userId: user.id, readAt: null, createdAt: { lte: upTo } },
+    data: { readAt: new Date() },
+  });
+  return count;
 }
