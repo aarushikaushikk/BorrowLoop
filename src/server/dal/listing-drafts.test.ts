@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@/generated/prisma/client";
-import { ItemCategory, ItemCondition, ItemStatus } from "@/generated/prisma/enums";
+import { CommunityRole, ItemCategory, ItemCondition, ItemStatus, NotificationType } from "@/generated/prisma/enums";
+import type { Notifier } from "@/server/notifications/notifier";
 
 vi.mock("server-only", () => ({}));
 
@@ -11,14 +12,35 @@ import {
   type SubmitDraftInput,
 } from "./listing-drafts";
 
-const { create, findFirst, updateMany, findMembership, transaction, txState } = vi.hoisted(() => ({
+const {
+  create,
+  findFirst,
+  updateMany,
+  findItemOrThrow,
+  findMembership,
+  findMemberships,
+  transaction,
+  notify,
+  notifyMany,
+  txState,
+} = vi.hoisted(() => ({
   create: vi.fn(),
   findFirst: vi.fn(),
   updateMany: vi.fn(),
+  findItemOrThrow: vi.fn(),
   findMembership: vi.fn(),
+  findMemberships: vi.fn(),
   transaction: vi.fn(),
+  notify: vi.fn(),
+  notifyMany: vi.fn(),
   /** True while a $transaction callback is running. */
-  txState: { active: false, createdInTransaction: [] as boolean[], membershipCheckedInTransaction: [] as boolean[] },
+  txState: {
+    active: false,
+    createdInTransaction: [] as boolean[],
+    membershipCheckedInTransaction: [] as boolean[],
+    submittedInTransaction: [] as boolean[],
+    notifiedInTransaction: [] as boolean[],
+  },
 }));
 
 // Stand-in for the delegates the module uses; the generated client type is far
@@ -26,11 +48,14 @@ const { create, findFirst, updateMany, findMembership, transaction, txState } = 
 // `$transaction` runs its callback with the same delegates, so each call can
 // record whether it happened inside the transaction.
 const fakeDb = {
-  item: { create, findFirst, updateMany },
-  membership: { findUnique: findMembership },
+  item: { create, findFirst, updateMany, findUniqueOrThrow: findItemOrThrow },
+  membership: { findUnique: findMembership, findMany: findMemberships },
   $transaction: transaction,
 } as unknown as Pick<PrismaClient, "item" | "membership" | "$transaction">;
 const getClient = () => fakeDb;
+
+/** A mock notifier (#57): tests assert on who is notified and with what. */
+const mockNotifier: Notifier = { notify, notifyMany };
 
 const SESSION_USER = { id: "session-user-1" };
 const COMMUNITY_ID = "community-1";
@@ -77,6 +102,12 @@ beforeEach(() => {
   txState.active = false;
   txState.createdInTransaction = [];
   txState.membershipCheckedInTransaction = [];
+  txState.submittedInTransaction = [];
+  txState.notifiedInTransaction = [];
+  findItemOrThrow.mockReset();
+  findMemberships.mockReset();
+  notify.mockReset();
+  notifyMany.mockReset();
 
   create.mockImplementation(async () => {
     txState.createdInTransaction.push(txState.active);
@@ -95,7 +126,15 @@ beforeEach(() => {
     }
   });
   findFirst.mockResolvedValue({ flagReason: null });
-  updateMany.mockResolvedValue({ count: 1 });
+  updateMany.mockImplementation(async () => {
+    txState.submittedInTransaction.push(txState.active);
+    return { count: 1 };
+  });
+  findItemOrThrow.mockResolvedValue({ communityId: COMMUNITY_ID });
+  findMemberships.mockResolvedValue([]);
+  notifyMany.mockImplementation(async () => {
+    txState.notifiedInTransaction.push(txState.active);
+  });
 });
 
 describe("createDraftListing", () => {
@@ -232,5 +271,86 @@ describe("submitDraftListing", () => {
     updateMany.mockResolvedValue({ count: 0 });
 
     await expect(submitDraftListing(SESSION_USER, EDITED, getClient)).resolves.toBe("not_found");
+  });
+});
+
+// #57: when a lender submits a listing, the community's admins are notified
+// in the same transaction. Recipients come only from the database.
+describe("submitDraftListing notifies the community's admins", () => {
+  const ADMINS = [{ userId: "admin-1" }, { userId: "admin-2" }];
+
+  beforeEach(() => {
+    findMemberships.mockResolvedValue(ADMINS);
+  });
+
+  it("submits inside a transaction", async () => {
+    await submitDraftListing(SESSION_USER, EDITED, getClient, mockNotifier);
+
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(txState.submittedInTransaction).toStrictEqual([true]);
+  });
+
+  it("reads the listing's community from the database row, not from input", async () => {
+    const tampered = { ...EDITED, communityId: "other-community" };
+
+    await submitDraftListing(SESSION_USER, tampered, getClient, mockNotifier);
+
+    expect(findItemOrThrow).toHaveBeenCalledWith({ where: { id: DRAFT_ID }, select: { communityId: true } });
+    expect(findMemberships).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ communityId: COMMUNITY_ID }) }),
+    );
+  });
+
+  it("looks up only that community's admins, leaving out the lender", async () => {
+    await submitDraftListing(SESSION_USER, EDITED, getClient, mockNotifier);
+
+    expect(findMemberships).toHaveBeenCalledTimes(1);
+    expect(findMemberships).toHaveBeenCalledWith({
+      where: { communityId: COMMUNITY_ID, role: CommunityRole.ADMIN, userId: { not: SESSION_USER.id } },
+      select: { userId: true },
+    });
+  });
+
+  it("notifies every admin with LISTING_SUBMITTED for the listing, inside the transaction", async () => {
+    await expect(submitDraftListing(SESSION_USER, EDITED, getClient, mockNotifier)).resolves.toBe("submitted");
+
+    expect(notifyMany).toHaveBeenCalledTimes(1);
+    expect(notifyMany).toHaveBeenCalledWith(fakeDb, [
+      { type: NotificationType.LISTING_SUBMITTED, userId: "admin-1", communityId: COMMUNITY_ID, itemId: DRAFT_ID },
+      { type: NotificationType.LISTING_SUBMITTED, userId: "admin-2", communityId: COMMUNITY_ID, itemId: DRAFT_ID },
+    ]);
+    expect(txState.notifiedInTransaction).toStrictEqual([true]);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("ignores any recipients passed in the input", async () => {
+    const tampered = { ...EDITED, recipients: ["attacker-id"], userId: "attacker-id" };
+
+    await submitDraftListing(SESSION_USER, tampered, getClient, mockNotifier);
+
+    const recipients = notifyMany.mock.calls[0]?.[1]?.map((n: { userId: string }) => n.userId);
+    expect(recipients).toStrictEqual(["admin-1", "admin-2"]);
+  });
+
+  it("writes no notification when the community has no other admin", async () => {
+    findMemberships.mockResolvedValue([]);
+
+    await expect(submitDraftListing(SESSION_USER, EDITED, getClient, mockNotifier)).resolves.toBe("submitted");
+    expect(notifyMany).not.toHaveBeenCalled();
+  });
+
+  it("looks up and notifies nobody when nothing was submitted", async () => {
+    updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(submitDraftListing(SESSION_USER, EDITED, getClient, mockNotifier)).resolves.toBe("not_found");
+    expect(findItemOrThrow).not.toHaveBeenCalled();
+    expect(findMemberships).not.toHaveBeenCalled();
+    expect(notifyMany).not.toHaveBeenCalled();
+  });
+
+  it("fails the submission when notifying fails, so the transaction rolls back", async () => {
+    notifyMany.mockRejectedValue(new Error("insert failed"));
+
+    await expect(submitDraftListing(SESSION_USER, EDITED, getClient, mockNotifier)).rejects.toThrow("insert failed");
   });
 });
