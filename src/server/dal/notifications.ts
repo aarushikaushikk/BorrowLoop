@@ -1,7 +1,7 @@
 import "server-only";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { ItemStatus, NotificationType } from "@/generated/prisma/enums";
-import { REVIEW_REASON_CODES, type ReviewReasonCode } from "@/lib/items/review-reasons";
+import { toReviewReason, type ReviewReasonCode } from "@/lib/items/review-reasons";
 import type { AuthenticatedUser } from "@/server/auth/guards";
 import { getDb } from "@/server/db/client";
 
@@ -40,11 +40,6 @@ export const NOTIFICATIONS_LIMIT = 50;
 /** Only `user`'s notifications, in communities they still belong to. */
 function userScope(user: AuthenticatedUser) {
   return { userId: user.id, community: { memberships: { some: { userId: user.id } } } };
-}
-
-/** A stored reason from the fixed list, or null for anything else (such as older codes). */
-function toReviewReason(value: string | null): ReviewReasonCode | null {
-  return REVIEW_REASON_CODES.find((code) => code === value) ?? null;
 }
 
 /**

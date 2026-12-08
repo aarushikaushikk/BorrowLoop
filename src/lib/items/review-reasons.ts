@@ -23,6 +23,14 @@ export const REVIEW_REASON_CODES = [
 
 export type ReviewReasonCode = (typeof REVIEW_REASON_CODES)[number];
 
+/**
+ * A stored `Item.reviewReason` as a code from the fixed list, or null for
+ * anything else (such as older codes). Shared by "My listings" and notifications.
+ */
+export function toReviewReason(value: string | null): ReviewReasonCode | null {
+  return REVIEW_REASON_CODES.find((code) => code === value) ?? null;
+}
+
 /** Lender-facing label for each rejection reason. */
 export const REVIEW_REASON_LABELS = {
   WEAPON: "Weapon",
