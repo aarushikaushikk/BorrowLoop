@@ -32,9 +32,20 @@ export interface Notifier {
   notifyMany(tx: NotificationTx, inputs: readonly NotificationInput[]): Promise<void>;
 }
 
+/** The row for one notification: only the four known fields, whatever else was passed. */
+function toRow(input: NotificationInput) {
+  return { userId: input.userId, communityId: input.communityId, type: input.type, itemId: input.itemId };
+}
+
 /** The default notifier: one `Notification` row per recipient. */
 export const prismaNotifier: Notifier = {
-  // RED stub (#57): not implemented yet.
-  async notify() {},
-  async notifyMany() {},
+  async notify(tx, input) {
+    await tx.notification.create({ data: toRow(input) });
+  },
+  async notifyMany(tx, inputs) {
+    if (inputs.length === 0) {
+      return;
+    }
+    await tx.notification.createMany({ data: inputs.map(toRow) });
+  },
 };
