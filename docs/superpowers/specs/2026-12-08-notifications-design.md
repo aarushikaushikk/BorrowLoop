@@ -1,5 +1,7 @@
 # #57 Notification system: listing review outcomes first
 
+> **Status (2026-12-08): implemented** (steps 1–6). Built as designed, plus one addition made during step 3: notifications are read only for communities the user still belongs to, so leaving or being removed hides that community's notifications. Architecture summary: `docs/architecture.md` §11a.
+
 ## Context
 Admins now approve or reject every new listing (US-2, #7), but lenders only find out by opening "My listings". #57 adds notifications: the lender hears about each decision, and a rejection notice includes its reason and note. The same mechanism should later carry US-4 open-request alerts, US-6 reminders and US-8 moderation outcomes.
 

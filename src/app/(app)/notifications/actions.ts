@@ -1,6 +1,5 @@
 "use server";
 
-import { refresh } from "next/cache";
 import { z } from "zod";
 import { NOTIFICATIONS_PATH } from "@/lib/auth/routes";
 import { requireUser } from "@/server/auth/session";
@@ -23,7 +22,9 @@ const upToSchema = z.iso.datetime();
  * 2. `upTo` is validated with Zod as an ISO date-time. Anything else gets the
  *    generic error without touching the database.
  * 3. The data layer only ever updates the session user's own notifications.
- * Then the page refreshes so the unread count updates. Errors return the
+ * It doesn't refresh the open page: that would re-render it with everything
+ * read and hide the "New" labels the user just opened it to see. The next page
+ * load (including the nav count) reads the new state. Errors return the
  * generic message, never internal details.
  */
 export async function markNotificationsReadAction(upTo: unknown): Promise<MarkNotificationsReadResult> {
@@ -40,6 +41,5 @@ export async function markNotificationsReadAction(upTo: unknown): Promise<MarkNo
     return { status: "error", message: MARK_READ_FAILED_MESSAGE };
   }
 
-  refresh();
   return { status: "done" };
 }

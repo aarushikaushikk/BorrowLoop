@@ -40,12 +40,21 @@ describe("markNotificationsReadAction", () => {
     expect(refreshMock).not.toHaveBeenCalled();
   });
 
-  it("marks the session user's notifications read up to the given time, then refreshes", async () => {
+  it("marks the session user's notifications read up to the given time", async () => {
     await expect(markNotificationsReadAction(UP_TO)).resolves.toStrictEqual({ status: "done" });
 
     expect(markReadMock).toHaveBeenCalledTimes(1);
     expect(markReadMock).toHaveBeenCalledWith({ id: SESSION_USER.id }, new Date(UP_TO));
-    expect(refreshMock).toHaveBeenCalledTimes(1);
+  });
+
+  // Bug (#57 manual run, 2026-12-08): refreshing straight after marking read
+  // re-rendered the open page with everything read, so the "New" labels
+  // vanished before the user could see them. The page keeps what it showed;
+  // the next page load reads the new state.
+  it("doesn't refresh the open page, so its New labels stay until the next visit", async () => {
+    await markNotificationsReadAction(UP_TO);
+
+    expect(refreshMock).not.toHaveBeenCalled();
   });
 
   it.each([
