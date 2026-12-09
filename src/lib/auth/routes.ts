@@ -4,6 +4,7 @@ import { communityParamsSchema } from "@/lib/validation/community";
 
 export const SIGN_IN_PATH = "/sign-in";
 export const COMMUNITIES_PATH = "/communities";
+export const NOTIFICATIONS_PATH = "/notifications";
 
 /**
  * The path of a community page (`/c/<id><subpath>`) built from untrusted

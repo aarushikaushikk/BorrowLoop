@@ -52,8 +52,15 @@ Highest priority first. These map to the biggest risks in `docs/security.md`.
     - No member of any other community receives the notification.
     - Non-members and suspended or removed members aren't recipients.
     - The notification content excludes the requester's email and any location.
-    - These tests are independent of the delivery method, which is undecided (`docs/architecture.md` D16). They assert on the recipient list and the content the notification service is given, using a mocked notifier.
+    - Delivery is in-app (`docs/architecture.md` D16, decided 2026-12-08). Unit tests inject a mocked `Notifier` and assert on the recipient list and content. `prisma/notifications.test.ts` shows the pattern for the real-database cases.
 11. **Reminders and overdue (US-6)**: reminders are triggered for loans nearing their due date, and the overdue indicator appears only for `PickedUp` loans past their end date. Use fake timers.
+12. **Listing review notifications (#57)**:
+    - Submitting notifies every admin of that community except the lender. Members, and admins of other communities, get nothing.
+    - Approve and reject notify the owner from the item row.
+    - A second decision notifies nobody.
+    - A failing notifier rolls back the submission or decision.
+    - Readers see, count and mark only their own notifications, in communities they still belong to.
+    - Marking read stops at the given time.
 
 ## 3. Mocking rules
 

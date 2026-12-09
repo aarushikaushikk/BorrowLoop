@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { CommunitiesContent } from "@/app/(app)/communities/communities-content";
+import { NotificationsLink } from "@/app/(app)/notifications/notifications-link";
 
 export const metadata: Metadata = {
   title: "Your communities · BorrowLoop",
@@ -14,6 +15,12 @@ export default function CommunitiesPage() {
           BorrowLoop
         </p>
         <h1 className="mt-1 text-3xl font-semibold tracking-tight">Communities</h1>
+        {/* Per-user unread count, so it streams in; no fallback text needed. */}
+        <nav aria-label="Account" className="mt-3">
+          <Suspense fallback={null}>
+            <NotificationsLink />
+          </Suspense>
+        </nav>
       </header>
 
       <Suspense

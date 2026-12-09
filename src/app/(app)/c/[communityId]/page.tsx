@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { CommunityListingsContent } from "@/app/(app)/c/[communityId]/community-listings-content";
 import { CommunitySubpageLink } from "@/app/(app)/c/[communityId]/community-subpage-link";
+import { NotificationsLink } from "@/app/(app)/notifications/notifications-link";
 
 export const metadata: Metadata = {
   title: "Community · BorrowLoop",
@@ -21,6 +22,10 @@ export default function CommunityPage({ params }: PageProps<"/c/[communityId]">)
         {/* Reads the route params, so it streams in; no fallback text needed. */}
         <Suspense fallback={null}>
           <CommunitySubpageLink params={params} subpath="/my-listings" label="My listings" />
+        </Suspense>
+        {/* Per-user unread count, so it streams in; no fallback text needed. */}
+        <Suspense fallback={null}>
+          <NotificationsLink />
         </Suspense>
       </nav>
 

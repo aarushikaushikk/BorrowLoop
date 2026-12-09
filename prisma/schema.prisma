@@ -60,6 +60,13 @@ enum LoanStatus {
   CANCELLED
 }
 
+/// What an in-app notification is about (#57, D16). Later stories add values.
+enum NotificationType {
+  LISTING_SUBMITTED
+  LISTING_APPROVED
+  LISTING_REJECTED
+}
+
 enum ReportStatus {
   OPEN
   REVIEWED
@@ -90,6 +97,7 @@ model User {
   ratingsReceived Rating[]        @relation("RatingRatee")
   reportsFiled    Report[]        @relation("ReportReporter")
   reportsAgainst  Report[]        @relation("ReportReportedUser")
+  notifications   Notification[]
 }
 
 /// A sign-in method linked to a user (Auth.js, US-1). Users are found by
@@ -126,8 +134,9 @@ model Community {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  memberships Membership[]
-  items       Item[]
+  memberships   Membership[]
+  items         Item[]
+  notifications Notification[]
 }
 
 model Membership {
@@ -175,6 +184,7 @@ model Item {
   borrowRequests BorrowRequest[]
   loans          Loan[]
   reports        Report[]
+  notifications  Notification[]
 
   @@index([communityId, status, submittedAt])
   @@index([ownerId])
@@ -291,4 +301,25 @@ model Report {
   reportedUser User? @relation("ReportReportedUser", fields: [reportedUserId], references: [id], onDelete: SetNull)
 
   @@index([status])
+}
+
+/// An in-app notification for one user (#57, D16: in-app only). Points at the
+/// record it is about instead of copying its content; never holds emails,
+/// locations or chat. Later stories add their own nullable foreign key.
+model Notification {
+  id          String           @id @default(cuid())
+  /// The recipient, always derived on the server from the database.
+  userId      String
+  communityId String
+  type        NotificationType
+  itemId      String?
+  createdAt   DateTime         @default(now())
+  readAt      DateTime?
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  item      Item?     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+  @@index([itemId])
 }
