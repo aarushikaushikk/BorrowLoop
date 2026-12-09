@@ -48,7 +48,8 @@ BorrowLoop holds personal data (names, emails, photos), private messages, loan h
   - Recipients are chosen on the server from active memberships of the community the open request belongs to, never from client-supplied recipient lists or community IDs.
   - Members of other communities, and suspended or removed members, never receive them.
   - Content is limited to the request description and dates, plus a link that requires sign-in and membership. It never includes the requester's email, pickup locations, or chat content.
-  - The delivery method is undecided (`docs/architecture.md` D16). These rules apply whatever method is chosen.
+  - Delivery is in-app (`docs/architecture.md` D16, decided 2026-12-08; §11a). A user reads only their own notifications, and only for communities they still belong to. Notifications point at the record they're about, and the page shows only non-sensitive fields of it (title, the lender's name, a rejection's reason and note).
+  - Listing review (#57): admins are chosen from the item's community's `ADMIN` memberships, and the lender from `item.ownerId`, inside the same transaction as the event. The lender is never notified about their own submission.
 - **Caching:** with `cacheComponents: true`, never put per-user or community-scoped data under a shared cache key. Any `"use cache"` function that returns scoped data must include the scope in its arguments, or not be cached at all.
 
 ## 5. Loan ownership and admin-only moderation

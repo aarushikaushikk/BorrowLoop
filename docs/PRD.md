@@ -124,7 +124,9 @@ Conventions:
 8. Given a user who isn't an admin of that community, when they open the queue or call approve/reject, access is denied. **Admins may review their own listings** for now; the record shows it because the reviewer is the owner.
 9. Given a lender, when they open **"My listings"**, they see only their own listings in that community, labelled awaiting review (with submission time), live, or not approved (with the **reason and note**).
 
-Out of scope, tracked separately: notifying lenders of decisions (#57). **Added by #58 (2026-12-09):** the lender can open their own listing awaiting review on the item page (with a banner) and block or unblock dates on it, and can open their own rejected listing read-only, with the reason and note. Everyone else, admins included, still gets not-found for any listing that isn't live. The item page also shows the listing's photos.
+**Notifications (#57, added 2026-12-08):** in-app only (D16). A community's admins are notified when a listing is submitted for review, and the lender is notified when it's approved or rejected (with the reason and note). They appear on `/notifications`, with an unread count in the nav. See `docs/architecture.md` §11a.
+
+**Listings awaiting review on the item page (#58, added 2026-12-09):** the lender can open their own listing awaiting review on the item page (with a banner) and block or unblock dates on it, and can open their own rejected listing read-only, with the reason and note. Everyone else, admins included, still gets not-found for any listing that isn't live. The item page also shows the listing's photos.
 
 **Decided (2026-12-06)**
 - Prohibited items (team decision, #7): weapons (including replicas and ammunition), drugs (including paraphernalia), alcohol and tobacco (including vapes), prescription medication, hazardous items, adult content, and ID or personal documents. These are rejection reasons, alongside "Photo unclear", "Details incomplete or inaccurate", and "Other".
@@ -168,7 +170,7 @@ Owners for Sprint 2 stories: ⚠ not yet assigned.
 **⚠ Needs team decision: Claude API removed.** The Claude API was removed from the app on 2026-12-06 (US-2, #7). The ranking and explanations in criteria 2, 3, and 6 depend on it, so the team needs to revisit this story.
 
 **⚠ Needs team decision**
-- How notifications are delivered (for example, in-app or email). This is undecided.
+- ~~How notifications are delivered.~~ **Decided 2026-12-08 (D16, #57):** in-app, through the `/notifications` page. Open requests add their own notification type.
 - Who counts as a "community lender" for notifications. *(Proposed)* Every active member except the requester.
 - When open requests expire.
 
@@ -254,7 +256,7 @@ Owners for Sprint 3 stories: ⚠ not yet assigned. US-10 is optional in this spr
 5. Only admins of that community can see the queue or act on it. Everyone else gets 403.
 6. Admins handle **reports**. *(Proposed)* Members can report a listing or a user, and reports go to the same admin queue.
 
-> **Note (2026-12-06):** US-2 (#7) already adds a listing review queue on the community admin page. Every new listing waits there for approval or rejection with a reason and note, and anything waiting over 24 hours is marked. There are no AI flags any more (the Claude API is removed). US-8 can build on this queue for member reports, membership tools, and lender notifications (#57).
+> **Note (2026-12-06):** US-2 (#7) already adds a listing review queue on the community admin page. Every new listing waits there for approval or rejection with a reason and note, and anything waiting over 24 hours is marked. There are no AI flags any more (the Claude API is removed). US-8 can build on this queue for member reports and membership tools. In-app notifications exist since #57 (2026-12-08); US-8's moderation outcomes add their own notification type.
 
 **⚠ Needs team decision**
 - Whether removal is a soft delete (proposed) or a hard delete.

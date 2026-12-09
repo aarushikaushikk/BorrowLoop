@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@/generated/prisma/client";
-import { ItemCategory, ItemCondition, ItemStatus } from "@/generated/prisma/enums";
+import { ItemCategory, ItemCondition, ItemStatus, NotificationType } from "@/generated/prisma/enums";
 import type { ReviewDecision } from "@/lib/items/review-reasons";
+import type { Notifier } from "@/server/notifications/notifier";
 
 vi.mock("server-only", () => ({}));
 
@@ -11,15 +12,32 @@ import { listPendingListings, reviewListing } from "./listing-review";
 // queries, relation filters and race behaviour are checked against Postgres
 // in prisma/listing-review.test.ts.
 
-const { findMany, updateMany } = vi.hoisted(() => ({
+const { findMany, updateMany, findItemOrThrow, transaction, notify, notifyMany, txState } = vi.hoisted(() => ({
   findMany: vi.fn(),
   updateMany: vi.fn(),
+  findItemOrThrow: vi.fn(),
+  transaction: vi.fn(),
+  notify: vi.fn(),
+  notifyMany: vi.fn(),
+  /** True while a $transaction callback is running. */
+  txState: { active: false, decidedInTransaction: [] as boolean[], notifiedInTransaction: [] as boolean[] },
 }));
 
-// Stand-in for the one delegate the module uses; the generated client type is
+// Stand-in for the delegates the module uses; the generated client type is
 // far larger than this fake, hence the cast (same pattern as listings.test.ts).
-const fakeDb = { item: { findMany, updateMany } } as unknown as Pick<PrismaClient, "item">;
+// `$transaction` runs its callback with the same delegates, so each call can
+// record whether it happened inside the transaction.
+const fakeDb = {
+  item: { findMany, updateMany, findUniqueOrThrow: findItemOrThrow },
+  $transaction: transaction,
+} as unknown as Pick<PrismaClient, "item" | "$transaction">;
 const getClient = () => fakeDb;
+
+/** A mock notifier (#57): tests assert on who is notified and with what. */
+const mockNotifier: Notifier = { notify, notifyMany };
+
+/** The listing's owner, as stored on the item row. */
+const OWNER_ID = "member-1";
 
 const ADMIN = { id: "admin-1" };
 const COMMUNITY_ID = "community-1";
@@ -48,8 +66,31 @@ function row(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   findMany.mockReset();
   updateMany.mockReset();
+  findItemOrThrow.mockReset();
+  transaction.mockReset();
+  notify.mockReset();
+  notifyMany.mockReset();
+  txState.active = false;
+  txState.decidedInTransaction = [];
+  txState.notifiedInTransaction = [];
+
   findMany.mockResolvedValue([]);
-  updateMany.mockResolvedValue({ count: 1 });
+  updateMany.mockImplementation(async () => {
+    txState.decidedInTransaction.push(txState.active);
+    return { count: 1 };
+  });
+  findItemOrThrow.mockResolvedValue({ ownerId: OWNER_ID });
+  notify.mockImplementation(async () => {
+    txState.notifiedInTransaction.push(txState.active);
+  });
+  transaction.mockImplementation(async (run: (tx: typeof fakeDb) => Promise<unknown>) => {
+    txState.active = true;
+    try {
+      return await run(fakeDb);
+    } finally {
+      txState.active = false;
+    }
+  });
 });
 
 describe("listPendingListings query", () => {
@@ -149,7 +190,7 @@ describe("reviewListing", () => {
 
   /** Reviews ITEM_ID in COMMUNITY_ID as ADMIN. */
   function review(decision: ReviewDecision) {
-    return reviewListing(ADMIN, { communityId: COMMUNITY_ID, itemId: ITEM_ID, decision }, getClient);
+    return reviewListing(ADMIN, { communityId: COMMUNITY_ID, itemId: ITEM_ID, decision }, getClient, mockNotifier);
   }
 
   beforeEach(() => {
@@ -215,7 +256,7 @@ describe("reviewListing", () => {
       decision: { decision: "approve" as const, reviewedById: "attacker-id" },
     };
 
-    await reviewListing(ADMIN, tampered, getClient);
+    await reviewListing(ADMIN, tampered, getClient, mockNotifier);
 
     expect(updateMany.mock.calls[0]?.[0]?.data).toStrictEqual({
       status: ItemStatus.PUBLISHED,
@@ -228,5 +269,96 @@ describe("reviewListing", () => {
     updateMany.mockResolvedValue({ count: 0 });
 
     await expect(review(APPROVE)).resolves.toBe("not_found");
+  });
+});
+
+// #57: when an admin approves or rejects a listing, its lender is notified in
+// the same transaction. The recipient is the owner on the item row, never
+// anything from the input. The reason and note aren't copied into the
+// notification: they're final on the item and joined in when it's shown.
+describe("reviewListing notifies the lender", () => {
+  const APPROVE: ReviewDecision = { decision: "approve" };
+  const REJECT: ReviewDecision = { decision: "reject", reason: "PHOTO_UNCLEAR", note: "Too dark to see." };
+
+  /** Reviews ITEM_ID in COMMUNITY_ID as ADMIN, with the mock notifier. */
+  function review(decision: ReviewDecision) {
+    return reviewListing(ADMIN, { communityId: COMMUNITY_ID, itemId: ITEM_ID, decision }, getClient, mockNotifier);
+  }
+
+  it("records the decision inside a transaction", async () => {
+    await review(APPROVE);
+
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(txState.decidedInTransaction).toStrictEqual([true]);
+  });
+
+  it("reads the recipient from the item row", async () => {
+    await review(APPROVE);
+
+    expect(findItemOrThrow).toHaveBeenCalledTimes(1);
+    expect(findItemOrThrow).toHaveBeenCalledWith({ where: { id: ITEM_ID }, select: { ownerId: true } });
+  });
+
+  it("notifies the owner with LISTING_APPROVED on approve, inside the transaction", async () => {
+    await expect(review(APPROVE)).resolves.toBe("reviewed");
+
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith(fakeDb, {
+      type: NotificationType.LISTING_APPROVED,
+      userId: OWNER_ID,
+      communityId: COMMUNITY_ID,
+      itemId: ITEM_ID,
+    });
+    expect(txState.notifiedInTransaction).toStrictEqual([true]);
+    expect(notifyMany).not.toHaveBeenCalled();
+  });
+
+  it("notifies the owner with LISTING_REJECTED on reject, inside the transaction", async () => {
+    await expect(review(REJECT)).resolves.toBe("reviewed");
+
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith(fakeDb, {
+      type: NotificationType.LISTING_REJECTED,
+      userId: OWNER_ID,
+      communityId: COMMUNITY_ID,
+      itemId: ITEM_ID,
+    });
+    expect(txState.notifiedInTransaction).toStrictEqual([true]);
+  });
+
+  it("ignores any recipient passed in the input", async () => {
+    const tampered = {
+      communityId: COMMUNITY_ID,
+      itemId: ITEM_ID,
+      ownerId: "attacker-id",
+      userId: "attacker-id",
+      decision: { decision: "approve" as const, userId: "attacker-id" },
+    };
+
+    await reviewListing(ADMIN, tampered, getClient, mockNotifier);
+
+    expect(notify.mock.calls[0]?.[1]?.userId).toBe(OWNER_ID);
+  });
+
+  it("still notifies the owner when an admin reviews their own listing", async () => {
+    findItemOrThrow.mockResolvedValue({ ownerId: ADMIN.id });
+
+    await review(APPROVE);
+
+    expect(notify).toHaveBeenCalledWith(fakeDb, expect.objectContaining({ userId: ADMIN.id }));
+  });
+
+  it("looks up and notifies nobody when the decision matched nothing", async () => {
+    updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(review(REJECT)).resolves.toBe("not_found");
+    expect(findItemOrThrow).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("fails the decision when notifying fails, so the transaction rolls back", async () => {
+    notify.mockRejectedValue(new Error("insert failed"));
+
+    await expect(review(APPROVE)).rejects.toThrow("insert failed");
   });
 });

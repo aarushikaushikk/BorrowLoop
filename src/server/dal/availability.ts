@@ -3,7 +3,7 @@ import { z } from "zod";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { ItemStatus, type ItemCategory, type ItemCondition } from "@/generated/prisma/enums";
 import { fromDbDate, toDbDate, type CalendarDate } from "@/lib/dates/calendar-date";
-import { parseReviewReason, type ReviewReasonCode } from "@/lib/items/review-reasons";
+import { toReviewReason, type ReviewReasonCode } from "@/lib/items/review-reasons";
 import type { BlockedRange } from "@/lib/validation/availability";
 import type { AuthenticatedUser } from "@/server/auth/guards";
 import { getDb } from "@/server/db/client";
@@ -126,7 +126,7 @@ export async function getItemAvailability(
         viewer: "owner",
         listingState: "not_approved",
         item,
-        review: { reason: parseReviewReason(reviewReason), note: reviewNote },
+        review: { reason: toReviewReason(reviewReason), note: reviewNote },
       };
     default:
       return null;

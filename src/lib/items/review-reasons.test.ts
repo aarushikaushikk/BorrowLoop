@@ -3,8 +3,8 @@ import {
   REVIEW_NOTE_MAX,
   REVIEW_REASON_CODES,
   REVIEW_REASON_LABELS,
-  parseReviewReason,
   reviewDecisionSchema,
+  toReviewReason,
 } from "./review-reasons";
 
 // US-2 admin review (AC5, AC7): the fixed rejection reasons and the rules for
@@ -166,16 +166,16 @@ describe("reviewDecisionSchema reject", () => {
   });
 });
 
-// #58: the stored reason is read back for "My listings" and the item page.
-describe("parseReviewReason", () => {
+// The stored reason is read back for "My listings", notifications (#57) and the item page (#58).
+describe("toReviewReason", () => {
   it.each(REVIEW_REASON_CODES)("returns the stored code %s unchanged", (code) => {
-    expect(parseReviewReason(code)).toBe(code);
+    expect(toReviewReason(code)).toBe(code);
   });
 
   it.each([null, "", "SAFETY_CHECK_FAILED", "weapon", " WEAPON"])(
     "returns null for %j, which isn't a code from the fixed list",
     (value) => {
-      expect(parseReviewReason(value)).toBeNull();
+      expect(toReviewReason(value)).toBeNull();
     },
   );
 });

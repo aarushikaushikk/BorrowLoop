@@ -121,6 +121,7 @@ Rules:
 | **Report** | A member report and its decision log | `id`, `communityId`, `itemId?`, `reportedUserId?`, `reporterId`, `reason`, `status` (`OPEN` \| `APPROVED` \| `REMOVED` \| `DISMISSED`), `resolvedById?`, `resolvedAt?`, `resolutionNote?` | index(`communityId`, `status`) |
 | **Conversation** | One chat per loan | `id`, `loanId`, `borrowerLastReadAt?`, `lenderLastReadAt?` | unique(`loanId`) |
 | **Message** | A chat message | `id`, `conversationId`, `senderId`, `body` (1–1,000 chars), `createdAt` | index(`conversationId`, `createdAt`) |
+| **Notification** | An in-app notice for one user (added 2026-12-08, #57; see §11a) | `id`, `userId` (recipient), `communityId`, `type` (`LISTING_SUBMITTED` \| `LISTING_APPROVED` \| `LISTING_REJECTED`), `itemId?`, `createdAt`, `readAt?`. Points at the record it's about instead of copying content | index(`userId`, `readAt`, `createdAt`), index(`itemId`). All relations `onDelete: Cascade` |
 
 ### Relationships
 
@@ -131,6 +132,7 @@ Item 1─* Availability
 Item 1─* Loan *─1 User (borrower)        Loan 1─1 Conversation 1─* Message
 Loan 1─* Rating (at most one per rater)
 Community 1─* BorrowRequest, Report
+User 1─* Notification *─1 Community      Notification *─0..1 Item
 ```
 
 ### Open modeling questions (⚠ Needs team decision / Aarushi)
@@ -140,7 +142,7 @@ Community 1─* BorrowRequest, Report
 - Whether moderation decisions need a separate immutable audit-log entity or `Report` resolution fields are enough.
 - Whether pickup location lives on `Loan` (proposed) or in a separate table with stricter access.
 - How to enforce no overlapping approved loans at the database level (see §7).
-- Whether notifications (US-4 open requests, US-6 reminders, US-8 moderation outcomes) need stored records, for example for in-app delivery or read state. No notification entity is in the confirmed entity list, so adding one needs team agreement. This depends on D16.
+- ~~Whether notifications need stored records.~~ **Decided 2026-12-08 (#57, D16):** yes. Notifications are in-app only, stored as `Notification` rows (see §11a).
 
 ## 5. Authentication
 
@@ -205,7 +207,7 @@ The states and transitions are confirmed (`docs/PRD.md` US-6). The actor for eac
 
 - Terminal states: `RETURNED`, `DECLINED`, `CANCELLED`. The chat is read-only in all of them.
 - **Overdue** = `PICKED_UP` and today (in the community time zone) is after `endDate`. It's computed, not stored.
-- **Due-date reminders** are confirmed. ⚠ The scheduling mechanism (D9) and delivery channel (D16) need team decision. No scheduler or email provider has been chosen.
+- **Due-date reminders** are confirmed. ⚠ The scheduling mechanism (D9) needs team decision; no scheduler has been chosen. Delivery is in-app (D16, decided 2026-12-08): reminders add a `Notification` type (§11a).
 
 ## 9. AI features
 
@@ -224,7 +226,7 @@ Confirmed: database retrieval and availability filtering happen before Claude ra
 7. **No available match → open request.** Offer to create a `BorrowRequest`. When one is created, **notify lenders in the requester's community** (confirmed requirement).
    - Recipients are taken on the server from active memberships of the request's community. *(Proposed)* Recipients are all active members except the requester.
    - The notification includes only the request's description and dates and a link that requires sign-in and membership. It never includes the requester's email or any location.
-   - The delivery method is undecided (D16).
+   - Delivery is in-app (D16, decided 2026-12-08): add a `Notification` type and reference for open requests (§11a).
 
 Claude ranks and explains. It never decides what the user is allowed to see.
 
@@ -272,6 +274,25 @@ Confirmed: participant-only access, 1–1,000 character messages, read-only chat
 - Unread count = messages from the other participant newer than the viewer's `lastReadAt`.
 - Message bodies render as plain text.
 
+## 11a. Notifications (#57)
+
+Decided 2026-12-08 (D16): **in-app only.** No email provider or other new dependency. Design: `docs/superpowers/specs/2026-12-08-notifications-design.md`.
+
+- **Who is told what.**
+  - When a lender submits a listing, every admin of that community except the lender gets `LISTING_SUBMITTED`.
+  - When an admin decides, the listing's owner gets `LISTING_APPROVED` or `LISTING_REJECTED`.
+- **Same transaction.** `submitDraftListing` and `reviewListing` (`src/server/dal/`) write the notifications inside the transaction that records the event, through an injected `Notifier` (`src/server/notifications/notifier.ts`). If notifying fails, the event rolls back. The conditional update still gates everything, so a second decision notifies nobody.
+- **Recipients come from the database.** The community comes from the item row, admins from its `ADMIN` memberships, and the lender from `item.ownerId`. Nothing is read from client input.
+- **No copied content.** A notification points at its item, and the page joins in the title, the lender's name (never an email) and, for a rejection, the final reason and note.
+- **Reading** (`src/server/dal/notifications.ts`):
+  - **Scope:** only the session user's notifications, and only in communities they still belong to.
+  - **List:** newest first, at most 50.
+  - **Mark read:** `markNotificationsRead` marks only those created up to the newest one the page showed.
+- **UI:**
+  - **`/notifications`:** across all of the user's communities. A client component marks them read after the page opens, never during a render (a render can happen on prefetch).
+  - **"Notifications (n)" link:** on `/communities` and the community page, inside `<Suspense>`, never cached.
+- **Reuse.** US-4 (open requests), US-6 (reminders) and US-8 (moderation outcomes) each add a `NotificationType` value, a nullable reference, a branch in `listNotifications`, and a call to the notifier inside their own write. Each needs a migration.
+
 ## 12. Decisions requiring team confirmation
 
 | # | Decision | Options / proposal | Owner |
@@ -291,7 +312,7 @@ Confirmed: participant-only access, 1–1,000 character messages, read-only chat
 | D13 | Date and time-zone model | Calendar dates in community time zone (proposed) | Team |
 | D14 | E2E authentication strategy | See `docs/testing.md` §5 | Team (CI/CD: Pranav) |
 | D15 | Module layout (§3) | Proposal above | Team |
-| D16 | Notification delivery (US-4 open requests, US-6 reminders, US-8 moderation outcomes) | In-app, email, or both. Undecided. May need a stored entity (§4) | Team |
+| D16 | Notification delivery (US-4 open requests, US-6 reminders, US-8 moderation outcomes) | **Decided 2026-12-08 (#57):** in-app only, stored as `Notification` rows (§4, §11a). No email | Aarushi (#57) |
 | D17 | Owners for Sprint 2–3 stories and the Borrow Match agent | Not assigned | Team |
 | D18 | US-4 matching (§9.2) and the Borrow Match agent (§9.4) | ⚠ Needs team decision: Claude API removed (2026-12-06, US-2 #7). Both depend on it | Team |
 

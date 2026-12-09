@@ -1,9 +1,16 @@
 import "server-only";
 import type { PrismaClient } from "@/generated/prisma/client";
-import { ItemStatus, type ItemCategory, type ItemCondition } from "@/generated/prisma/enums";
+import {
+  CommunityRole,
+  ItemStatus,
+  NotificationType,
+  type ItemCategory,
+  type ItemCondition,
+} from "@/generated/prisma/enums";
 import type { UploadedImage } from "@/lib/cloudinary";
 import type { AuthenticatedUser } from "@/server/auth/guards";
 import { getDb } from "@/server/db/client";
+import { prismaNotifier, type Notifier } from "@/server/notifications/notifier";
 
 /** The Prisma delegates draft listings use. */
 type DraftDb = Pick<PrismaClient, "item" | "membership" | "$transaction">;
@@ -86,27 +93,58 @@ export async function createDraftListing(
  * - The status is always PENDING_REVIEW, never from input or the stored
  *   flagReason. Only the four edited fields, that status, and `submittedAt`
  *   (the server's current time, which starts the review wait) are written.
+ * - In the same transaction, the community's admins get a LISTING_SUBMITTED
+ *   notification (#57). The community comes from the item row and the
+ *   recipients from its ADMIN memberships, never from input. A lender who is
+ *   an admin isn't told about their own listing. If notifying fails, the
+ *   submission rolls back.
  */
 export async function submitDraftListing(
   user: AuthenticatedUser,
   input: SubmitDraftInput,
   getClient: () => DraftDb = getDb,
+  notifier: Notifier = prismaNotifier,
 ): Promise<"submitted" | "not_found"> {
-  const { count } = await getClient().item.updateMany({
-    where: {
-      id: input.itemId,
-      ownerId: user.id,
-      status: ItemStatus.DRAFT,
-      community: { memberships: { some: { userId: user.id } } },
-    },
-    data: {
-      title: input.title,
-      description: input.description,
-      category: input.category,
-      condition: input.condition,
-      status: ItemStatus.PENDING_REVIEW,
-      submittedAt: new Date(),
-    },
+  return getClient().$transaction(async (tx) => {
+    const { count } = await tx.item.updateMany({
+      where: {
+        id: input.itemId,
+        ownerId: user.id,
+        status: ItemStatus.DRAFT,
+        community: { memberships: { some: { userId: user.id } } },
+      },
+      data: {
+        title: input.title,
+        description: input.description,
+        category: input.category,
+        condition: input.condition,
+        status: ItemStatus.PENDING_REVIEW,
+        submittedAt: new Date(),
+      },
+    });
+    if (count === 0) {
+      return "not_found" as const;
+    }
+
+    const { communityId } = await tx.item.findUniqueOrThrow({
+      where: { id: input.itemId },
+      select: { communityId: true },
+    });
+    const admins = await tx.membership.findMany({
+      where: { communityId, role: CommunityRole.ADMIN, userId: { not: user.id } },
+      select: { userId: true },
+    });
+    if (admins.length > 0) {
+      await notifier.notifyMany(
+        tx,
+        admins.map((admin) => ({
+          type: NotificationType.LISTING_SUBMITTED,
+          userId: admin.userId,
+          communityId,
+          itemId: input.itemId,
+        })),
+      );
+    }
+    return "submitted" as const;
   });
-  return count === 0 ? "not_found" : "submitted";
 }

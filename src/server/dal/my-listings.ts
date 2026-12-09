@@ -1,7 +1,7 @@
 import "server-only";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { ItemStatus } from "@/generated/prisma/enums";
-import { parseReviewReason, type ReviewReasonCode } from "@/lib/items/review-reasons";
+import { toReviewReason, type ReviewReasonCode } from "@/lib/items/review-reasons";
 import type { AuthenticatedUser } from "@/server/auth/guards";
 import { getDb } from "@/server/db/client";
 
@@ -71,7 +71,7 @@ export async function listMyListings(
             title: row.title,
             state,
             submittedAt: row.submittedAt,
-            reviewReason: parseReviewReason(row.reviewReason),
+            reviewReason: toReviewReason(row.reviewReason),
             reviewNote: row.reviewNote,
           },
         ]
