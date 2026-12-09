@@ -4,12 +4,15 @@ import { connection } from "next/server";
 import type { ReactElement } from "react";
 import { BlockedDatesForm } from "@/app/(app)/c/[communityId]/items/[itemId]/blocked-dates-form";
 import { RemoveBlockButton } from "@/app/(app)/c/[communityId]/items/[itemId]/remove-block-button";
+import { RequestLoanForm } from "@/app/(app)/c/[communityId]/items/[itemId]/request-loan-form";
+import { ReviewRequestButtons } from "@/app/(app)/c/[communityId]/items/[itemId]/review-request-buttons";
 import { communityPathFor, itemPathFor } from "@/lib/auth/routes";
 import { formatDateRange, todayUtc } from "@/lib/dates/calendar-date";
 import { ITEM_CATEGORY_LABELS, ITEM_CONDITION_LABELS } from "@/lib/items/labels";
 import { itemRouteParamsSchema } from "@/lib/validation/availability";
 import { getCommunityAccess } from "@/server/auth/community-access";
 import { getItemAvailability, type ItemAvailabilityView } from "@/server/dal/availability";
+import { getItemBookingView, type ItemBookingView, type OwnLoanRequest } from "@/server/dal/loan-request-views";
 
 /**
  * The member-only part of /c/[communityId]/items/[itemId].
@@ -24,6 +27,10 @@ import { getItemAvailability, type ItemAvailabilityView } from "@/server/dal/ava
  *    unpublished or inaccessible item renders the same not-found.
  * 4. Notes and the add/remove controls render only in the owner view, which
  *    the data layer decides from the session user. Borrowers get dates only.
+ * 5. US-5: `getItemBookingView` adds approved-loan dates (dates only, for
+ *    everyone), the owner's pending requests with Approve/Decline, and, for
+ *    everyone else, the request form and their own requests' statuses.
+ *    Showing a Declined status is not a notification; delivery is pending D16.
  *
  * Per-user data on every request (no "use cache"), so it sits inside
  * <Suspense>. Because the page has started streaming by then, not-found here
@@ -57,6 +64,14 @@ export async function ItemDetailContent({ params }: { params: Promise<unknown> }
   if (!view) {
     notFound();
   }
+  const booking = await getItemBookingView(
+    { id: user.id },
+    { communityId: access.communityId, itemId: parsed.data.itemId },
+    today,
+  );
+  if (!booking) {
+    notFound();
+  }
 
   const { item } = view;
   return (
@@ -81,7 +96,35 @@ export async function ItemDetailContent({ params }: { params: Promise<unknown> }
           Unavailable dates
         </h2>
         <BlockList view={view} />
+        <BookedList reserved={booking.reserved} />
       </section>
+
+      {view.viewer === "owner" ? (
+        <section aria-labelledby="pending-requests-heading" className="flex flex-col gap-3">
+          <h2 id="pending-requests-heading" className="text-lg font-semibold">
+            Pending requests
+          </h2>
+          <PendingRequestList communityId={item.communityId} requests={booking.pendingRequests} />
+        </section>
+      ) : (
+        <>
+          <section
+            aria-labelledby="request-heading"
+            className="flex flex-col gap-4 rounded-2xl border border-black/10 bg-white p-5 shadow-sm dark:border-white/15 dark:bg-zinc-900"
+          >
+            <h2 id="request-heading" className="text-lg font-semibold">
+              Request to borrow
+            </h2>
+            <RequestLoanForm communityId={item.communityId} itemId={item.id} today={today} />
+          </section>
+          <section aria-labelledby="my-requests-heading" className="flex flex-col gap-3">
+            <h2 id="my-requests-heading" className="text-lg font-semibold">
+              Your requests
+            </h2>
+            <MyRequestList requests={booking.myRequests} />
+          </section>
+        </>
+      )}
 
       {view.viewer === "owner" ? (
         <section
@@ -99,6 +142,81 @@ export async function ItemDetailContent({ params }: { params: Promise<unknown> }
 }
 
 const listClass = "flex flex-col divide-y divide-black/10 rounded-2xl border border-black/10 dark:divide-white/15 dark:border-white/15";
+
+const STATUS_LABELS = {
+  PENDING: "Pending",
+  APPROVED: "Approved",
+  DECLINED: "Declined",
+  CANCELLED: "Cancelled",
+} as const satisfies Record<OwnLoanRequest["status"], string>;
+
+/** Dates reserved by approved loans: dates only, for every member. Nothing when none are booked. */
+function BookedList({ reserved }: { reserved: ItemBookingView["reserved"] }): ReactElement | null {
+  if (reserved.length === 0) {
+    return null;
+  }
+  return (
+    <>
+      <h3 id="booked-heading" className="text-sm font-semibold">
+        Booked
+      </h3>
+      <ul aria-labelledby="booked-heading" className={listClass}>
+        {reserved.map((range) => (
+          <li key={`${range.startDate}:${range.endDate}`} className="px-4 py-3 text-sm font-medium">
+            {formatDateRange(range.startDate, range.endDate)}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/** The owner's pending requests: dates, the borrower's display name, and Approve/Decline. */
+function PendingRequestList({
+  communityId,
+  requests,
+}: {
+  communityId: string;
+  requests: ItemBookingView["pendingRequests"];
+}): ReactElement {
+  if (requests.length === 0) {
+    return <p className="text-sm text-zinc-600 dark:text-zinc-400">No pending requests.</p>;
+  }
+  return (
+    <ul aria-labelledby="pending-requests-heading" className={listClass}>
+      {requests.map((request) => {
+        const rangeLabel = formatDateRange(request.startDate, request.endDate);
+        const borrower = request.borrowerName ?? "A member";
+        return (
+          <li key={request.id} className="flex flex-wrap items-start justify-between gap-4 px-4 py-3">
+            <div className="flex flex-col gap-1">
+              <span className="text-sm font-medium">{rangeLabel}</span>
+              <span className="text-sm text-zinc-600 dark:text-zinc-400">{borrower}</span>
+            </div>
+            <ReviewRequestButtons communityId={communityId} requestId={request.id} requestLabel={`${rangeLabel} from ${borrower}`} />
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** The signed-in borrower's own requests for this item, with their statuses. */
+function MyRequestList({ requests }: { requests: ItemBookingView["myRequests"] }): ReactElement {
+  if (requests.length === 0) {
+    return <p className="text-sm text-zinc-600 dark:text-zinc-400">You haven&apos;t requested this item yet.</p>;
+  }
+  return (
+    <ul aria-labelledby="my-requests-heading" className={listClass}>
+      {requests.map((request) => (
+        <li key={request.id} className="flex items-center justify-between gap-4 px-4 py-3 text-sm">
+          <span className="font-medium">{formatDateRange(request.startDate, request.endDate)}</span>{" "}
+          <span className="text-zinc-600 dark:text-zinc-400">{STATUS_LABELS[request.status]}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /** The blocked ranges: dates only for members; dates, notes and Remove for the owner. */
 function BlockList({ view }: { view: ItemAvailabilityView }): ReactElement {

@@ -38,6 +38,17 @@ vi.mock("@/app/(app)/c/[communityId]/items/[itemId]/actions", () => ({
   addBlockedRangeAction: vi.fn(),
   removeBlockedRangeAction: vi.fn(),
 }));
+// US-5 harness: the page also reads booking data and renders the request and
+// review controls. Mocked so these tests never reach a database client, with
+// no bookings or requests so the US-3 assertions below see the same page.
+vi.mock("@/server/dal/loan-request-views", () => ({
+  getItemBookingView: vi.fn(async () => ({ reserved: [], pendingRequests: [], myRequests: [] })),
+}));
+vi.mock("@/app/(app)/c/[communityId]/loan-requests/actions", () => ({
+  requestLoanAction: vi.fn(),
+  approveLoanRequestAction: vi.fn(),
+  declineLoanRequestAction: vi.fn(),
+}));
 
 const COMMUNITY_ID = "clx0community0001";
 const ITEM_ID = "clx0item000000001";
@@ -212,7 +223,7 @@ describe("ItemDetailContent: borrower view", () => {
 
     expect(text(html)).toContain("No blocked dates");
     expect(html).not.toMatch(/<ul[^>]*aria-labelledby="availability-heading"/);
-    // Approved-loan dates aren't included yet (US-5), so the page never claims open availability.
+    // Approved-loan dates are listed separately as booked (US-5), so the page never claims open availability.
     expect(text(html)).not.toMatch(/available any day|always available/i);
   });
 
@@ -220,8 +231,11 @@ describe("ItemDetailContent: borrower view", () => {
     const html = await renderFor(PARAMS);
 
     expect(text(html)).toContain("Dec 1 – Dec 5, 2026");
-    expect(html).not.toContain("<form");
-    expect(html).not.toContain("<input");
+    // US-5: borrowers now get the request form; lender controls stay owner-only.
+    expect(html).not.toMatch(/id="block-dates-heading"/);
+    const inputNames = tags(html, "input").map((input) => input.name);
+    expect(inputNames).not.toContain("availabilityId");
+    expect(inputNames).not.toContain("note");
     expect(text(html)).not.toMatch(/Remove|Block dates|Private note/);
     expect(html).not.toContain("ownerId");
     expect(html).not.toContain(SESSION_USER.id);
