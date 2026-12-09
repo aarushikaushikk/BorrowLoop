@@ -3,12 +3,16 @@ import { z } from "zod";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { ItemStatus, type ItemCategory, type ItemCondition } from "@/generated/prisma/enums";
 import { fromDbDate, toDbDate, type CalendarDate } from "@/lib/dates/calendar-date";
+import { toReviewReason, type ReviewReasonCode } from "@/lib/items/review-reasons";
 import type { BlockedRange } from "@/lib/validation/availability";
 import type { AuthenticatedUser } from "@/server/auth/guards";
 import { getDb } from "@/server/db/client";
 
 /** The Prisma delegates availability uses. */
 export type AvailabilityDb = Pick<PrismaClient, "item" | "availability" | "$transaction">;
+
+/** A photo as shown on the item page: display fields only, never the Cloudinary publicId. */
+export type ItemPhotoView = { url: string; width: number | null; height: number | null };
 
 /** An item as shown on its detail page. No owner ID, email or other PII. */
 export type ItemSummary = {
@@ -18,6 +22,8 @@ export type ItemSummary = {
   description: string;
   category: ItemCategory;
   condition: ItemCondition;
+  /** In position order; the first is the cover. */
+  photos: ItemPhotoView[];
 };
 
 /** A blocked range as any member sees it: dates only. */
@@ -26,22 +32,39 @@ export type AvailabilityBlock = { id: string; startDate: CalendarDate; endDate: 
 /** A blocked range as its item's owner sees it, with the private note. */
 export type OwnerAvailabilityBlock = AvailabilityBlock & { note: string | null };
 
+/** An admin's rejection, as the listing's owner sees it. */
+export type ListingReview = { reason: ReviewReasonCode | null; note: string | null };
+
 export type ItemAvailabilityView =
-  | { viewer: "owner"; item: ItemSummary; blocks: OwnerAvailabilityBlock[] }
+  | { viewer: "owner"; listingState: "live" | "awaiting_review"; item: ItemSummary; blocks: OwnerAvailabilityBlock[] }
+  | { viewer: "owner"; listingState: "not_approved"; item: ItemSummary; review: ListingReview }
   | { viewer: "member"; item: ItemSummary; blocks: AvailabilityBlock[] };
 
+/** Statuses only the item's owner can open, alongside PUBLISHED (#58). */
+const OWNER_ONLY_STATUSES = [ItemStatus.PENDING_REVIEW, ItemStatus.ARCHIVED];
+
+/** Statuses on which the owner may add or remove blocked ranges (#58). */
+const BLOCKABLE_STATUSES = [ItemStatus.PUBLISHED, ItemStatus.PENDING_REVIEW];
+
 /**
- * Loads a PUBLISHED item and its current blocked ranges for `user`, or `null`
- * when it isn't visible to them.
+ * Loads an item, its photos and its current blocked ranges for `user`, or
+ * `null` when it isn't visible to them.
  *
- * - Scoped in the query: the item must be PUBLISHED, in `communityId`, and
- *   that community must have a membership for `user.id` (from the session).
- *   Other communities' items, drafts and removed members all give `null`.
+ * - Scoped in the query: the item must be in `communityId`, that community
+ *   must have a membership for `user.id` (from the session), and the item must
+ *   be PUBLISHED, or PENDING_REVIEW or ARCHIVED with `ownerId = user.id`.
+ *   Other members (admins included) see only PUBLISHED items; drafts, other
+ *   communities' items and removed members all give `null`.
+ * - The owner's view says whether the listing is live, awaiting review or not
+ *   approved. A rejected listing is read-only: it carries the reason and note
+ *   and no blocks. A non-owner row that isn't PUBLISHED fails closed to `null`.
+ * - Photos are in position order (the first is the cover), with display
+ *   fields only, never the Cloudinary publicId.
  * - Only blocks that haven't ended (`endDate >= today`, inclusive) are
  *   returned. Ended blocks stay in the database.
  * - Overlapping blocks are separate entries, sorted by start date.
  * - The private note is returned only when `user` owns the item. The owner ID
- *   is used for that comparison and never returned.
+ *   and stored status are used for those decisions and never returned.
  */
 export async function getItemAvailability(
   user: AuthenticatedUser,
@@ -53,8 +76,8 @@ export async function getItemAvailability(
     where: {
       id: input.itemId,
       communityId: input.communityId,
-      status: ItemStatus.PUBLISHED,
       community: { memberships: { some: { userId: user.id } } },
+      OR: [{ status: ItemStatus.PUBLISHED }, { status: { in: OWNER_ONLY_STATUSES }, ownerId: user.id }],
     },
     select: {
       id: true,
@@ -64,6 +87,13 @@ export async function getItemAvailability(
       category: true,
       condition: true,
       ownerId: true,
+      status: true,
+      reviewReason: true,
+      reviewNote: true,
+      photos: {
+        select: { url: true, width: true, height: true },
+        orderBy: [{ position: "asc" }, { id: "asc" }],
+      },
       availability: {
         where: { endDate: { gte: toDbDate(today) } },
         select: { id: true, startDate: true, endDate: true, note: true },
@@ -75,16 +105,32 @@ export async function getItemAvailability(
     return null;
   }
 
-  const { ownerId, availability, ...item } = row;
-  if (ownerId === user.id) {
-    // Owner only: the private note is added here and nowhere else.
-    return {
-      viewer: "owner",
-      item,
-      blocks: availability.map((block) => ({ ...toPublicBlock(block), note: block.note })),
-    };
+  const { ownerId, status, reviewReason, reviewNote, availability, ...item } = row;
+  if (ownerId !== user.id) {
+    // The query already limits other members to PUBLISHED; fail closed anyway.
+    return status === ItemStatus.PUBLISHED ? { viewer: "member", item, blocks: availability.map(toPublicBlock) } : null;
   }
-  return { viewer: "member", item, blocks: availability.map(toPublicBlock) };
+
+  switch (status) {
+    case ItemStatus.PUBLISHED:
+    case ItemStatus.PENDING_REVIEW:
+      // Owner only: the private note is added here and nowhere else.
+      return {
+        viewer: "owner",
+        listingState: status === ItemStatus.PUBLISHED ? "live" : "awaiting_review",
+        item,
+        blocks: availability.map((block) => ({ ...toPublicBlock(block), note: block.note })),
+      };
+    case ItemStatus.ARCHIVED:
+      return {
+        viewer: "owner",
+        listingState: "not_approved",
+        item,
+        review: { reason: toReviewReason(reviewReason), note: reviewNote },
+      };
+    default:
+      return null;
+  }
 }
 
 /**
@@ -103,23 +149,25 @@ const lockedRowsSchema = z.array(z.object({ id: z.string() }));
 //
 // Each mutation runs in one transaction that starts with a single
 // `SELECT … FOR SHARE OF <item>, <membership>` statement. That statement both
-// checks authorization (owner = session user, PUBLISHED, community matches,
-// membership exists) and takes share locks on the rows that grant it, held
-// until commit:
-// - A membership removal, ownership transfer or unpublish that committed
-//   first makes the statement wait, then re-check the new row versions and
-//   return nothing, so the mutation is rejected.
+// checks authorization (owner = session user, PUBLISHED or PENDING_REVIEW,
+// community matches, membership exists) and takes share locks on the rows that
+// grant it, held until commit:
+// - A membership removal, ownership transfer, unpublish or admin rejection
+//   that committed first makes the statement wait, then re-check the new row
+//   versions and return nothing, so the mutation is rejected.
 // - One that starts later waits for the mutation to commit.
 // Prisma's query API has no row-locking reads, so this one statement is a
 // parameterized `Prisma.sql` template: every value is a bind parameter, and
-// only fixed identifiers and the 'PUBLISHED' literal are SQL text.
+// only fixed identifiers and the 'PUBLISHED' and 'PENDING_REVIEW' literals are
+// SQL text (kept in step with BLOCKABLE_STATUSES).
 
 /**
- * Adds a blocked range to `user`'s own PUBLISHED item.
+ * Adds a blocked range to `user`'s own live or awaiting-review item.
  *
  * Returns "not_found" (and writes nothing) unless `user` owns the item, it's
- * PUBLISHED and in `communityId`, and `user` is a member of that community.
- * Admin status grants nothing here. Overlapping blocks are allowed.
+ * PUBLISHED or PENDING_REVIEW (never ARCHIVED or DRAFT) and in `communityId`,
+ * and `user` is a member of that community. Admin status grants nothing here.
+ * Overlapping blocks are allowed.
  */
 export async function addBlockedRange(
   user: AuthenticatedUser,
@@ -135,7 +183,7 @@ export async function addBlockedRange(
         WHERE i."id" = ${input.itemId}
           AND i."communityId" = ${input.communityId}
           AND i."ownerId" = ${user.id}
-          AND i."status" = 'PUBLISHED'
+          AND i."status" IN ('PUBLISHED', 'PENDING_REVIEW')
         FOR SHARE OF i, m
       `),
     );
@@ -157,13 +205,13 @@ export async function addBlockedRange(
 }
 
 /**
- * Removes one blocked range from `user`'s own PUBLISHED item.
+ * Removes one blocked range from `user`'s own live or awaiting-review item.
  *
  * Returns "not_found" (and deletes nothing) unless the block belongs to an
- * item `user` owns, that's PUBLISHED and in `communityId`, and `user` is a
- * member of that community. The delete repeats that scope as defence in depth
- * on top of the row locks, and a block already removed by a concurrent request
- * (no rows affected) is also "not_found".
+ * item `user` owns, that's PUBLISHED or PENDING_REVIEW and in `communityId`,
+ * and `user` is a member of that community. The delete repeats that scope as
+ * defence in depth on top of the row locks, and a block already removed by a
+ * concurrent request (no rows affected) is also "not_found".
  */
 export async function removeBlockedRange(
   user: AuthenticatedUser,
@@ -180,7 +228,7 @@ export async function removeBlockedRange(
         WHERE a."id" = ${input.availabilityId}
           AND i."communityId" = ${input.communityId}
           AND i."ownerId" = ${user.id}
-          AND i."status" = 'PUBLISHED'
+          AND i."status" IN ('PUBLISHED', 'PENDING_REVIEW')
         FOR SHARE OF i, m
       `),
     );
@@ -195,7 +243,7 @@ export async function removeBlockedRange(
         item: {
           communityId: input.communityId,
           ownerId: user.id,
-          status: ItemStatus.PUBLISHED,
+          status: { in: BLOCKABLE_STATUSES },
           community: { memberships: { some: { userId: user.id } } },
         },
       },

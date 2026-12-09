@@ -48,7 +48,7 @@ beforeEach(() => {
   transaction.mockImplementation(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx));
 });
 
-const DRILL = {
+const DRILL_SUMMARY = {
   id: ITEM_ID,
   communityId: COMMUNITY_ID,
   title: "Cordless drill",
@@ -57,10 +57,27 @@ const DRILL = {
   condition: "GOOD",
 };
 
-function itemRow(ownerId: string) {
+const PHOTOS = [
+  { url: "https://res.cloudinary.com/demo/image/upload/v1/items/cover.jpg", width: 800, height: 600 },
+  { url: "https://res.cloudinary.com/demo/image/upload/v1/items/side.jpg", width: null, height: null },
+];
+
+/** The item as the views return it: the summary plus its photos, in position order. */
+const DRILL = { ...DRILL_SUMMARY, photos: PHOTOS };
+
+type Status = "DRAFT" | "PENDING_REVIEW" | "PUBLISHED" | "ARCHIVED";
+
+function itemRow(
+  ownerId: string,
+  status: Status = "PUBLISHED",
+  review: { reviewReason: string | null; reviewNote: string | null } = { reviewReason: null, reviewNote: null },
+) {
   return {
-    ...DRILL,
+    ...DRILL_SUMMARY,
     ownerId,
+    status,
+    ...review,
+    photos: PHOTOS,
     availability: [
       { id: "block-a", startDate: toDbDate("2026-12-01"), endDate: toDbDate("2026-12-05"), note: "Away for a week" },
       // Overlaps block-a: overlapping blocks stay separate entries.
@@ -69,8 +86,13 @@ function itemRow(ownerId: string) {
   };
 }
 
+const OWNER_BLOCKS = [
+  { id: "block-a", startDate: "2026-12-01", endDate: "2026-12-05", note: "Away for a week" },
+  { id: "block-b", startDate: "2026-12-03", endDate: "2026-12-04", note: null },
+];
+
 describe("getItemAvailability", () => {
-  it("scopes the read to a PUBLISHED item in the community, the session user's membership, and blocks that haven't ended", async () => {
+  it("scopes the read to the community and the session user's membership: PUBLISHED for anyone, PENDING_REVIEW or ARCHIVED only for the owner", async () => {
     findFirst.mockResolvedValue(null);
 
     await getItemAvailability(USER, { communityId: COMMUNITY_ID, itemId: ITEM_ID }, TODAY, getClient);
@@ -79,8 +101,9 @@ describe("getItemAvailability", () => {
       where: {
         id: ITEM_ID,
         communityId: COMMUNITY_ID,
-        status: "PUBLISHED",
         community: { memberships: { some: { userId: USER.id } } },
+        // The owner branch compares against the session user, never a client-supplied ID.
+        OR: [{ status: "PUBLISHED" }, { status: { in: ["PENDING_REVIEW", "ARCHIVED"] }, ownerId: USER.id }],
       },
       select: {
         id: true,
@@ -90,6 +113,14 @@ describe("getItemAvailability", () => {
         category: true,
         condition: true,
         ownerId: true,
+        status: true,
+        reviewReason: true,
+        reviewNote: true,
+        // Display fields only: never the Cloudinary publicId or row IDs.
+        photos: {
+          select: { url: true, width: true, height: true },
+          orderBy: [{ position: "asc" }, { id: "asc" }],
+        },
         availability: {
           where: { endDate: { gte: toDbDate(TODAY) } },
           select: { id: true, startDate: true, endDate: true, note: true },
@@ -108,23 +139,56 @@ describe("getItemAvailability", () => {
     expect(findFirst).toHaveBeenCalledTimes(1);
   });
 
-  it("gives the owner the item, calendar-date blocks, and private notes", async () => {
-    findFirst.mockResolvedValue(itemRow(USER.id));
+  it("gives the owner of a live listing the item, its photos, calendar-date blocks, and private notes", async () => {
+    findFirst.mockResolvedValue(itemRow(USER.id, "PUBLISHED"));
 
     await expect(
       getItemAvailability(USER, { communityId: COMMUNITY_ID, itemId: ITEM_ID }, TODAY, getClient),
-    ).resolves.toEqual({
-      viewer: "owner",
-      item: DRILL,
-      blocks: [
-        { id: "block-a", startDate: "2026-12-01", endDate: "2026-12-05", note: "Away for a week" },
-        { id: "block-b", startDate: "2026-12-03", endDate: "2026-12-04", note: null },
-      ],
-    });
+    ).resolves.toEqual({ viewer: "owner", listingState: "live", item: DRILL, blocks: OWNER_BLOCKS });
   });
 
-  it("gives other members the dates only: no notes and no owner ID", async () => {
-    findFirst.mockResolvedValue(itemRow(OTHER_USER_ID));
+  it("gives the owner of a listing awaiting review the same editable view, marked awaiting_review", async () => {
+    findFirst.mockResolvedValue(itemRow(USER.id, "PENDING_REVIEW"));
+
+    await expect(
+      getItemAvailability(USER, { communityId: COMMUNITY_ID, itemId: ITEM_ID }, TODAY, getClient),
+    ).resolves.toEqual({ viewer: "owner", listingState: "awaiting_review", item: DRILL, blocks: OWNER_BLOCKS });
+  });
+
+  it("gives the owner of a rejected listing a read-only view with the reason and note, and no blocks", async () => {
+    findFirst.mockResolvedValue(
+      itemRow(USER.id, "ARCHIVED", { reviewReason: "PHOTO_UNCLEAR", reviewNote: "Please retake in daylight." }),
+    );
+
+    const view = await getItemAvailability(USER, { communityId: COMMUNITY_ID, itemId: ITEM_ID }, TODAY, getClient);
+
+    expect(view).toEqual({
+      viewer: "owner",
+      listingState: "not_approved",
+      item: DRILL,
+      review: { reason: "PHOTO_UNCLEAR", note: "Please retake in daylight." },
+    });
+    expect(view).not.toHaveProperty("blocks");
+  });
+
+  it("maps a stored reason outside the fixed list to null on a rejected listing", async () => {
+    findFirst.mockResolvedValue(itemRow(USER.id, "ARCHIVED", { reviewReason: "LEGACY_CODE", reviewNote: null }));
+
+    const view = await getItemAvailability(USER, { communityId: COMMUNITY_ID, itemId: ITEM_ID }, TODAY, getClient);
+
+    expect(view).toMatchObject({ listingState: "not_approved", review: { reason: null, note: null } });
+  });
+
+  it("returns null for a draft, even to its owner", async () => {
+    findFirst.mockResolvedValue(itemRow(USER.id, "DRAFT"));
+
+    await expect(
+      getItemAvailability(USER, { communityId: COMMUNITY_ID, itemId: ITEM_ID }, TODAY, getClient),
+    ).resolves.toBeNull();
+  });
+
+  it("gives other members the photos and dates only: no notes, review fields, or owner ID", async () => {
+    findFirst.mockResolvedValue(itemRow(OTHER_USER_ID, "PUBLISHED"));
 
     const view = await getItemAvailability(USER, { communityId: COMMUNITY_ID, itemId: ITEM_ID }, TODAY, getClient);
 
@@ -136,22 +200,46 @@ describe("getItemAvailability", () => {
         { id: "block-b", startDate: "2026-12-03", endDate: "2026-12-04" },
       ],
     });
-    for (const block of view?.blocks ?? []) {
+    for (const block of view && "blocks" in view ? view.blocks : []) {
       expect(block).not.toHaveProperty("note");
     }
     const serialized = JSON.stringify(view);
     expect(serialized).not.toContain("Away for a week");
     expect(serialized).not.toContain(OTHER_USER_ID);
     expect(serialized).not.toContain("ownerId");
+    expect(serialized).not.toContain("review");
+    expect(serialized).not.toContain("status");
   });
 
-  it("never returns the owner ID to the owner either", async () => {
-    findFirst.mockResolvedValue(itemRow(USER.id));
+  it.each(["PENDING_REVIEW", "ARCHIVED", "DRAFT"] as const)(
+    "fails closed with null if a non-owner's row is %s (only PUBLISHED is visible to other members)",
+    async (status) => {
+      findFirst.mockResolvedValue(itemRow(OTHER_USER_ID, status));
+
+      await expect(
+        getItemAvailability(USER, { communityId: COMMUNITY_ID, itemId: ITEM_ID }, TODAY, getClient),
+      ).resolves.toBeNull();
+    },
+  );
+
+  it("returns an empty photo list for an item with no photos", async () => {
+    findFirst.mockResolvedValue({ ...itemRow(OTHER_USER_ID, "PUBLISHED"), photos: [] });
 
     const view = await getItemAvailability(USER, { communityId: COMMUNITY_ID, itemId: ITEM_ID }, TODAY, getClient);
 
-    expect(view).not.toBeNull();
-    expect(JSON.stringify(view)).not.toContain("ownerId");
+    expect(view?.item.photos).toStrictEqual([]);
+  });
+
+  it("never returns the owner ID or the stored status to the owner either", async () => {
+    for (const status of ["PUBLISHED", "PENDING_REVIEW", "ARCHIVED"] as const) {
+      findFirst.mockResolvedValue(itemRow(USER.id, status));
+
+      const view = await getItemAvailability(USER, { communityId: COMMUNITY_ID, itemId: ITEM_ID }, TODAY, getClient);
+
+      expect(view).not.toBeNull();
+      expect(JSON.stringify(view)).not.toContain("ownerId");
+      expect(JSON.stringify(view)).not.toContain(`"status"`);
+    }
   });
 
   it("does not request a database client until called", () => {
@@ -174,7 +262,9 @@ describe("addBlockedRange", () => {
     // ownership/status change either waits for this write or makes it fail.
     expect(statement.sql).toMatch(/FOR SHARE OF/i);
     expect(statement.sql).toMatch(/"Membership"/);
-    expect(statement.sql).toMatch(/'PUBLISHED'/);
+    // The owner may block dates on a live listing or one awaiting review, never a rejected one or a draft.
+    expect(statement.sql).toMatch(/"status" IN \('PUBLISHED', 'PENDING_REVIEW'\)/);
+    expect(statement.sql).not.toMatch(/'ARCHIVED'|'DRAFT'/);
     expect(statement.sql).toMatch(/"ownerId"/);
     // Every ID is a bind parameter, never part of the SQL text.
     expect(statement.values).toEqual(expect.arrayContaining([USER.id, ITEM_ID, COMMUNITY_ID]));
@@ -208,7 +298,7 @@ describe("addBlockedRange", () => {
     expect(txCreate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ note: null }) }));
   });
 
-  it("returns not_found and writes nothing when the user doesn't own a matching PUBLISHED item they're a member for", async () => {
+  it("returns not_found and writes nothing when the user doesn't own a matching PUBLISHED or PENDING_REVIEW item they're a member for", async () => {
     txQueryRaw.mockResolvedValue([]);
 
     await expect(
@@ -247,7 +337,8 @@ describe("removeBlockedRange", () => {
     expect(statement.sql).toMatch(/FOR SHARE OF/i);
     expect(statement.sql).toMatch(/"Availability"/);
     expect(statement.sql).toMatch(/"Membership"/);
-    expect(statement.sql).toMatch(/'PUBLISHED'/);
+    expect(statement.sql).toMatch(/"status" IN \('PUBLISHED', 'PENDING_REVIEW'\)/);
+    expect(statement.sql).not.toMatch(/'ARCHIVED'|'DRAFT'/);
     expect(statement.sql).toMatch(/"ownerId"/);
     expect(statement.values).toEqual(expect.arrayContaining([USER.id, "block-a", COMMUNITY_ID]));
     expect(statement.sql).not.toContain(USER.id);
@@ -264,14 +355,14 @@ describe("removeBlockedRange", () => {
     ).resolves.toBe("removed");
 
     // Defence in depth on top of the row locks: the delete itself repeats the
-    // block ID, community, session owner, PUBLISHED status and membership.
+    // block ID, community, session owner, blockable status and membership.
     expect(txDeleteMany).toHaveBeenCalledWith({
       where: {
         id: "block-a",
         item: {
           communityId: COMMUNITY_ID,
           ownerId: USER.id,
-          status: "PUBLISHED",
+          status: { in: ["PUBLISHED", "PENDING_REVIEW"] },
           community: { memberships: { some: { userId: USER.id } } },
         },
       },
@@ -280,7 +371,7 @@ describe("removeBlockedRange", () => {
     expect(outerDeleteMany).not.toHaveBeenCalled();
   });
 
-  it("returns not_found and deletes nothing when the block isn't on the user's own PUBLISHED item", async () => {
+  it("returns not_found and deletes nothing when the block isn't on the user's own PUBLISHED or PENDING_REVIEW item", async () => {
     txQueryRaw.mockResolvedValue([]);
 
     await expect(

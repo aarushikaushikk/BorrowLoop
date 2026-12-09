@@ -33,8 +33,8 @@ const linkClass =
  * 2. Only then are listings read, for the session user and the validated
  *    community, by a query that scopes owner and membership itself.
  *
- * Only live listings link to the item page; held and rejected ones aren't
- * visible there. The admin's note renders as plain text. Per-user data on
+ * Every listing links to its item page: the owner can open their own held
+ * and rejected listings there (#58). The admin's note renders as plain text. Per-user data on
  * every request (no "use cache"), so it must sit inside `<Suspense>`.
  */
 export async function MyListingsContent({ params }: { params: Promise<unknown> }): Promise<ReactElement> {
@@ -88,13 +88,9 @@ function MyListingCard({
     <li className="flex flex-col gap-2 rounded-2xl border border-black/10 bg-white p-5 shadow-sm dark:border-white/15 dark:bg-zinc-900">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-base font-semibold">
-          {listing.state === "live" ? (
-            <Link href={itemPathFor({ communityId, itemId: listing.id })} className={linkClass}>
-              {listing.title}
-            </Link>
-          ) : (
-            listing.title
-          )}
+          <Link href={itemPathFor({ communityId, itemId: listing.id })} className={linkClass}>
+            {listing.title}
+          </Link>
         </h2>
         <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATE_BADGE_CLASSES[listing.state]}`}>
           {STATE_LABELS[listing.state]}
