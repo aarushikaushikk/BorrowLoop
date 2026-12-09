@@ -35,9 +35,10 @@ vi.mock("@/server/auth/community-access", () => ({ getCommunityAccess: getCommun
 vi.mock("@/server/dal/availability", () => ({ getItemAvailability: getItemAvailabilityMock }));
 vi.mock("next/navigation", () => ({ notFound: notFoundMock }));
 // next/image needs the Next.js image config at runtime; a plain <img> keeps
-// the src and alt visible to the tests.
+// the src, alt and loading hint visible to the tests.
 vi.mock("next/image", () => ({
-  default: ({ src, alt }: { src: string; alt: string }) => createElement("img", { src, alt }),
+  default: ({ src, alt, loading }: { src: string; alt: string; loading?: "eager" | "lazy" }) =>
+    createElement("img", { src, alt, loading }),
 }));
 // The lender controls import the Server Actions; they're never called while rendering.
 vi.mock("@/app/(app)/c/[communityId]/items/[itemId]/actions", () => ({
@@ -273,6 +274,20 @@ describe("ItemDetailContent: borrower view", () => {
       [SIDE_URL, "Photo 2 of Cordless drill"],
       [BACK_URL, "Photo 3 of Cordless drill"],
     ]);
+  });
+
+  it("loads the cover photo eagerly (it's the largest paint) and leaves the thumbnails lazy", async () => {
+    const html = await renderFor(PARAMS);
+
+    expect(tags(html, "img").map((img) => img.loading)).toEqual(["eager", undefined, undefined]);
+  });
+
+  it("shows the cover alone, with no thumbnail row, when the listing has one photo", async () => {
+    getItemAvailabilityMock.mockResolvedValue({ ...MEMBER_VIEW, item: { ...ITEM, photos: [ITEM.photos[0]!] } });
+
+    const html = await renderFor(PARAMS);
+
+    expect(tags(html, "img").map((img) => [img.src, img.alt])).toEqual([[COVER_URL, "Photo of Cordless drill"]]);
   });
 
   it("shows a No photo placeholder when the listing has no photos", async () => {
