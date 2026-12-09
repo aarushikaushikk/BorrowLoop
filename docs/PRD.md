@@ -124,7 +124,7 @@ Conventions:
 8. Given a user who isn't an admin of that community, when they open the queue or call approve/reject, access is denied. **Admins may review their own listings** for now; the record shows it because the reviewer is the owner.
 9. Given a lender, when they open **"My listings"**, they see only their own listings in that community, labelled awaiting review (with submission time), live, or not approved (with the **reason and note**).
 
-Out of scope, tracked separately: notifying lenders of decisions (#57), and viewing or blocking dates on listings awaiting review (#58).
+Out of scope, tracked separately: notifying lenders of decisions (#57). **Added by #58 (2026-12-09):** the lender can open their own listing awaiting review on the item page (with a banner) and block or unblock dates on it, and can open their own rejected listing read-only, with the reason and note. Everyone else, admins included, still gets not-found for any listing that isn't live. The item page also shows the listing's photos.
 
 **Decided (2026-12-06)**
 - Prohibited items (team decision, #7): weapons (including replicas and ammunition), drugs (including paraphernalia), alcohol and tobacco (including vapes), prescription medication, hazardous items, adult content, and ID or personal documents. These are rejection reasons, alongside "Photo unclear", "Details incomplete or inaccurate", and "Other".

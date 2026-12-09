@@ -1,7 +1,7 @@
 import "server-only";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { ItemStatus } from "@/generated/prisma/enums";
-import { REVIEW_REASON_CODES, type ReviewReasonCode } from "@/lib/items/review-reasons";
+import { parseReviewReason, type ReviewReasonCode } from "@/lib/items/review-reasons";
 import type { AuthenticatedUser } from "@/server/auth/guards";
 import { getDb } from "@/server/db/client";
 
@@ -33,11 +33,6 @@ function stateFor(status: ItemStatus): MyListing["state"] | null {
     default:
       return null;
   }
-}
-
-/** A stored reason from the fixed list, or null for anything else (such as older codes). */
-function toReviewReason(value: string | null): ReviewReasonCode | null {
-  return REVIEW_REASON_CODES.find((code) => code === value) ?? null;
 }
 
 /**
@@ -76,7 +71,7 @@ export async function listMyListings(
             title: row.title,
             state,
             submittedAt: row.submittedAt,
-            reviewReason: toReviewReason(row.reviewReason),
+            reviewReason: parseReviewReason(row.reviewReason),
             reviewNote: row.reviewNote,
           },
         ]

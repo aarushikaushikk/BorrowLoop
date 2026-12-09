@@ -38,12 +38,11 @@ export const REVIEW_REASON_LABELS = {
 } as const satisfies Record<ReviewReasonCode, string>;
 
 /**
- * RED placeholder (#58): reads a stored Item.reviewReason back as a code from
- * the fixed list, or null for anything else. No behaviour yet.
+ * Reads a stored Item.reviewReason back as a code from the fixed list, or null
+ * for anything else (no reason, or an older code no longer offered).
  */
 export function parseReviewReason(value: string | null): ReviewReasonCode | null {
-  void value;
-  return null;
+  return REVIEW_REASON_CODES.find((code) => code === value) ?? null;
 }
 
 /** Longest admin note, in characters after trimming. */
