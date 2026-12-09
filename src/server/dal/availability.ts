@@ -3,12 +3,16 @@ import { z } from "zod";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { ItemStatus, type ItemCategory, type ItemCondition } from "@/generated/prisma/enums";
 import { fromDbDate, toDbDate, type CalendarDate } from "@/lib/dates/calendar-date";
+import type { ReviewReasonCode } from "@/lib/items/review-reasons";
 import type { BlockedRange } from "@/lib/validation/availability";
 import type { AuthenticatedUser } from "@/server/auth/guards";
 import { getDb } from "@/server/db/client";
 
 /** The Prisma delegates availability uses. */
 export type AvailabilityDb = Pick<PrismaClient, "item" | "availability" | "$transaction">;
+
+/** A photo as shown on the item page: display fields only, never the Cloudinary publicId. */
+export type ItemPhotoView = { url: string; width: number | null; height: number | null };
 
 /** An item as shown on its detail page. No owner ID, email or other PII. */
 export type ItemSummary = {
@@ -18,6 +22,8 @@ export type ItemSummary = {
   description: string;
   category: ItemCategory;
   condition: ItemCondition;
+  /** In position order; the first is the cover. */
+  photos: ItemPhotoView[];
 };
 
 /** A blocked range as any member sees it: dates only. */
@@ -26,8 +32,12 @@ export type AvailabilityBlock = { id: string; startDate: CalendarDate; endDate: 
 /** A blocked range as its item's owner sees it, with the private note. */
 export type OwnerAvailabilityBlock = AvailabilityBlock & { note: string | null };
 
+/** An admin's rejection, as the listing's owner sees it. */
+export type ListingReview = { reason: ReviewReasonCode | null; note: string | null };
+
 export type ItemAvailabilityView =
-  | { viewer: "owner"; item: ItemSummary; blocks: OwnerAvailabilityBlock[] }
+  | { viewer: "owner"; listingState: "live" | "awaiting_review"; item: ItemSummary; blocks: OwnerAvailabilityBlock[] }
+  | { viewer: "owner"; listingState: "not_approved"; item: ItemSummary; review: ListingReview }
   | { viewer: "member"; item: ItemSummary; blocks: AvailabilityBlock[] };
 
 /**
@@ -75,11 +85,14 @@ export async function getItemAvailability(
     return null;
   }
 
-  const { ownerId, availability, ...item } = row;
+  // RED placeholder (#58): new fields are typed but fixed (no photos, always "live").
+  const { ownerId, availability, ...summary } = row;
+  const item: ItemSummary = { ...summary, photos: [] };
   if (ownerId === user.id) {
     // Owner only: the private note is added here and nowhere else.
     return {
       viewer: "owner",
+      listingState: "live",
       item,
       blocks: availability.map((block) => ({ ...toPublicBlock(block), note: block.note })),
     };

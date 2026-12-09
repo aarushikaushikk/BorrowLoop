@@ -37,6 +37,15 @@ export const REVIEW_REASON_LABELS = {
   OTHER: "Other",
 } as const satisfies Record<ReviewReasonCode, string>;
 
+/**
+ * RED placeholder (#58): reads a stored Item.reviewReason back as a code from
+ * the fixed list, or null for anything else. No behaviour yet.
+ */
+export function parseReviewReason(value: string | null): ReviewReasonCode | null {
+  void value;
+  return null;
+}
+
 /** Longest admin note, in characters after trimming. */
 export const REVIEW_NOTE_MAX = 500;
 

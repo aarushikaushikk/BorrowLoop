@@ -54,7 +54,8 @@ export async function ItemDetailContent({ params }: { params: Promise<unknown> }
     { communityId: access.communityId, itemId: parsed.data.itemId },
     today,
   );
-  if (!view) {
+  // RED placeholder (#58): the rejected owner view isn't rendered yet.
+  if (!view || !("blocks" in view)) {
     notFound();
   }
 
@@ -101,7 +102,7 @@ export async function ItemDetailContent({ params }: { params: Promise<unknown> }
 const listClass = "flex flex-col divide-y divide-black/10 rounded-2xl border border-black/10 dark:divide-white/15 dark:border-white/15";
 
 /** The blocked ranges: dates only for members; dates, notes and Remove for the owner. */
-function BlockList({ view }: { view: ItemAvailabilityView }): ReactElement {
+function BlockList({ view }: { view: Extract<ItemAvailabilityView, { blocks: unknown }> }): ReactElement {
   if (view.blocks.length === 0) {
     return <p className="text-sm text-zinc-600 dark:text-zinc-400">No blocked dates.</p>;
   }
