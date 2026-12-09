@@ -179,6 +179,8 @@ function ItemPhotos({ item }: { item: ItemSummary }): ReactElement {
           fill
           sizes="(min-width: 672px) 672px, 100vw"
           className="object-cover"
+          // Above the fold and the page's largest paint; the thumbnails stay lazy.
+          loading="eager"
         />
       </div>
       {rest.length > 0 ? (
