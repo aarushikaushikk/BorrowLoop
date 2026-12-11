@@ -5,11 +5,17 @@ import { communityIdSchema } from "@/lib/validation/community";
 // the proxy can import them.
 
 const PUBLIC_PATH_PREFIXES = [SIGN_IN_PATH, "/api/auth"] as const;
+/**
+ * Exact paths with their own authentication and no session: the daily
+ * reminder route, which checks CRON_SECRET itself (US-6 AC2).
+ */
+const PUBLIC_EXACT_PATHS: readonly string[] = ["/api/cron/loan-reminders"];
 
-/** Paths reachable without a session: the sign-in page and Auth.js routes. */
+/** Paths reachable without a session: the sign-in page, Auth.js routes, and the reminder cron route. */
 export function isPublicPath(pathname: string): boolean {
-  return PUBLIC_PATH_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  return (
+    PUBLIC_EXACT_PATHS.includes(pathname) ||
+    PUBLIC_PATH_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))
   );
 }
 

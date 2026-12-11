@@ -23,6 +23,9 @@ export default function CommunityPage({ params }: PageProps<"/c/[communityId]">)
         <Suspense fallback={null}>
           <CommunitySubpageLink params={params} subpath="/my-listings" label="My listings" />
         </Suspense>
+        <Suspense fallback={null}>
+          <CommunitySubpageLink params={params} subpath="/loans" label="My loans" />
+        </Suspense>
         {/* Per-user unread count, so it streams in; no fallback text needed. */}
         <Suspense fallback={null}>
           <NotificationsLink />

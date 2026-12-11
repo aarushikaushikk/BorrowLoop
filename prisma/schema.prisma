@@ -53,11 +53,15 @@ enum BorrowRequestStatus {
   CANCELLED
 }
 
+/// The persisted loan lifecycle (US-6 #12). ACTIVE is the "Approved" state.
+/// OVERDUE is legacy and never written: overdue is computed from PICKED_UP
+/// and the end date (src/server/domain/loan-due-dates.ts).
 enum LoanStatus {
   ACTIVE
   RETURNED
   OVERDUE
   CANCELLED
+  PICKED_UP
 }
 
 /// What an in-app notification is about (#57, D16). Later stories add values.
@@ -65,6 +69,8 @@ enum NotificationType {
   LISTING_SUBMITTED
   LISTING_APPROVED
   LISTING_REJECTED
+  /// US-6 AC2 (#12): the borrower's picked-up loan is due back tomorrow.
+  LOAN_DUE_TOMORROW
 }
 
 enum ReportStatus {
@@ -251,15 +257,17 @@ model Loan {
   startDate  DateTime   @db.Date
   endDate    DateTime   @db.Date
   status     LoanStatus @default(ACTIVE)
+  pickedUpAt DateTime?
   returnedAt DateTime?
   createdAt  DateTime   @default(now())
   updatedAt  DateTime   @updatedAt
 
-  request  BorrowRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
-  item     Item          @relation(fields: [itemId], references: [id], onDelete: Restrict)
-  borrower User          @relation("LoanBorrower", fields: [borrowerId], references: [id], onDelete: Restrict)
-  lender   User          @relation("LoanLender", fields: [lenderId], references: [id], onDelete: Restrict)
-  ratings  Rating[]
+  request       BorrowRequest  @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  item          Item           @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  borrower      User           @relation("LoanBorrower", fields: [borrowerId], references: [id], onDelete: Restrict)
+  lender        User           @relation("LoanLender", fields: [lenderId], references: [id], onDelete: Restrict)
+  ratings       Rating[]
+  notifications Notification[]
 
   @@index([itemId, startDate])
   @@index([borrowerId])
@@ -313,13 +321,20 @@ model Notification {
   communityId String
   type        NotificationType
   itemId      String?
+  /// The loan a LOAN_DUE_TOMORROW reminder is about (US-6 #12).
+  loanId      String?
   createdAt   DateTime         @default(now())
   readAt      DateTime?
 
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
   item      Item?     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  loan      Loan?     @relation(fields: [loanId], references: [id], onDelete: Cascade)
 
+  /// At most one notification of each type per loan, so a repeated or
+  /// concurrent reminder run can't send a duplicate. Rows without a loan
+  /// (NULL loanId) are unaffected.
+  @@unique([type, loanId])
   @@index([userId, readAt, createdAt])
   @@index([itemId])
 }
