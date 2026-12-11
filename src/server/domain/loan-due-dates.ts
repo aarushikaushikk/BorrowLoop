@@ -11,22 +11,23 @@ import type { LoanState } from "@/server/domain/loan-lifecycle";
 //   no time zone yet.
 // - `endDate` is a `@db.Date` value (UTC midnight) and is the last day of the
 //   loan, inclusive.
-//
-// RED stub: types and signatures only. The behavior arrives in the GREEN step.
 
 /** The loan fields these rules read. */
 export type DueDateLoan = { state: LoanState; endDate: Date };
 
+/** The UTC calendar day of `instant`, as a count of days since the Unix epoch. */
+function utcDayNumber(instant: Date): number {
+  return Math.floor(
+    Date.UTC(instant.getUTCFullYear(), instant.getUTCMonth(), instant.getUTCDate()) / 86_400_000,
+  );
+}
+
 /** Whether `loan` is PICKED_UP and its end date is the UTC day after `now`. */
 export function isDueTomorrow(loan: DueDateLoan, now: Date): boolean {
-  void loan;
-  void now;
-  throw new Error("not implemented");
+  return loan.state === "PICKED_UP" && utcDayNumber(loan.endDate) === utcDayNumber(now) + 1;
 }
 
 /** Whether `loan` is PICKED_UP and the UTC day of `now` is after its end date. */
 export function isOverdue(loan: DueDateLoan, now: Date): boolean {
-  void loan;
-  void now;
-  throw new Error("not implemented");
+  return loan.state === "PICKED_UP" && utcDayNumber(now) > utcDayNumber(loan.endDate);
 }
