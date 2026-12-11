@@ -203,7 +203,9 @@ Issue #27. A gate is a check on every pull request to `main` that fails the PR.
 | `npm audit`, any severity fails | `ci.yml` job `dependency-audit` | Added (#27). 0 advisories on 2026-12-11 after `npm audit fix` (no `--force`) and the `effect` override (§13) |
 | Gitleaks secret scan of the full Git history, redacted | `ci.yml` job `secret-scan` (Gitleaks 8.30.1, SHA-256 pinned) | Added (#27) |
 | Gitleaks pre-commit hook on staged changes, redacted | `.githooks/pre-commit` | Added (#27). Each developer activates it (below) |
-| AI PR review (`claude-code-action`) | — | Planned (#27). Needs a repository secret |
+| E2E sign-in gate (redirect, forged session cookie, off-site `callbackUrl`) in a real browser | `ci.yml` job `e2e` | Added (#27) |
+| AI PR review (C.L.E.A.R., §14 checklist, OWASP 2025) | `claude-review.yml` (`claude-code-action@v1`, read-only tools plus PR comments) | Added (#27). Fails until the Claude GitHub App and a secret are configured (`docs/deployment.md`) |
+| Deployments only after every gate above passes | `ci.yml` jobs `deploy-preview`, `deploy-production` | Added (#27). Fail until Vercel is configured. `VERCEL_TOKEN` reaches only the Vercel steps; CI never runs production migrations |
 
 Workflow rules: `permissions` are least privilege per job, checkout uses `persist-credentials: false`, and secrets are never available to pull requests from forks.
 
