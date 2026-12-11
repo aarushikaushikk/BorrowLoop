@@ -4,9 +4,6 @@ on:
   pull_request:
     branches:
       - main
-      # Current stacked-PR base branches. Remove these once they merge into main.
-      - chore/project3-scaffold
-      - chore/claude-code-setup
   push:
     branches:
       - main
@@ -22,7 +19,7 @@ concurrency:
 
 jobs:
   checks:
-    name: Lint, type-check, and build
+    name: Lint, format, type-check, unit tests, and build
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -44,6 +41,19 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # Prettier checks only the files this PR adds or changes, so open PRs
+      # don't conflict with a repository-wide reformat. `npm run format:check`
+      # checks everything; switch to it after the baseline commit
+      # (docs/testing.md §9).
+      - name: Formatting (Prettier, changed files)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          git diff --name-only --diff-filter=ACMR -z "$BASE_SHA" HEAD \
+            | xargs -0 -r npx prettier --check --ignore-unknown
+
       # LayoutProps/PageProps and next-env.d.ts are generated (and gitignored),
       # so a fresh checkout needs them before tsc can run.
       - name: Generate Next.js types
@@ -54,7 +64,387 @@ jobs:
       - name: Type-check
         run: npx tsc --noEmit
 
+      # Unit project only (src/**). It never touches a database; the "db"
+      # project needs a test database and runs separately.
+      - name: Unit tests
+        run: npm test
+
       - name: Build
         run: npm run build
         env:
           NEXT_TELEMETRY_DISABLED: 1
+
+  integration-tests:
+    name: Integration tests (PostgreSQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # Disposable database: created for this job and destroyed with the runner.
+    # These credentials are CI-only, grant access to nothing else and are not
+    # secrets. Never point this job at a shared, dev or production database
+    # (docs/testing.md §4).
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: borrowloop_ci
+          POSTGRES_PASSWORD: borrowloop_ci
+          POSTGRES_DB: borrowloop_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U borrowloop_ci -d borrowloop_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    env:
+      # Prisma migrations read DATABASE_URL (prisma.config.ts); the "db" Vitest
+      # project reads TEST_DATABASE_URL. Both point at the disposable database.
+      DATABASE_URL: postgresql://borrowloop_ci:borrowloop_ci@localhost:5432/borrowloop_test
+      TEST_DATABASE_URL: postgresql://borrowloop_ci:borrowloop_ci@localhost:5432/borrowloop_test
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Fail closed: refuse to migrate or test anything but the local container.
+      - name: Check the database is the disposable CI container
+        run: |
+          for url in "$DATABASE_URL" "$TEST_DATABASE_URL"; do
+            case "$url" in
+              postgresql://borrowloop_ci:*@localhost:5432/borrowloop_test) ;;
+              *) echo "Refusing to run: a database URL is not the disposable CI database." >&2; exit 1 ;;
+            esac
+          done
+
+      - name: Wait for PostgreSQL
+        run: |
+          for attempt in $(seq 1 30); do
+            pg_isready -h localhost -p 5432 -U borrowloop_ci -d borrowloop_test && exit 0
+            sleep 2
+          done
+          echo "PostgreSQL did not become ready." >&2
+          exit 1
+
+      - name: Apply migrations (disposable CI database only)
+        run: npx prisma migrate deploy
+
+      - name: Database integration tests
+        run: npm run test:db -- --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/db-tests.json"
+
+      # The suites skip themselves when TEST_DATABASE_URL is missing, which
+      # would pass silently. Fail unless every test actually ran and passed.
+      - name: Check no database test was skipped
+        run: |
+          node - "$RUNNER_TEMP/db-tests.json" <<'EOF'
+          const report = JSON.parse(require("node:fs").readFileSync(process.argv[2], "utf8"));
+          const results = report.testResults.flatMap((file) => file.assertionResults);
+          const notPassed = results.filter((test) => test.status !== "passed");
+          console.log(`${report.testResults.length} files, ${results.length} tests, ${notPassed.length} not passed`);
+          for (const test of notPassed) console.log(`  ${test.status}: ${test.fullName}`);
+          if (report.testResults.length === 0 || results.length === 0 || notPassed.length > 0) process.exit(1);
+          EOF
+
+  e2e:
+    name: E2E tests (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # Same disposable database pattern as integration-tests (docs/testing.md §4):
+    # CI-only credentials, destroyed with the runner, never a shared database.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: borrowloop_ci
+          POSTGRES_PASSWORD: borrowloop_ci
+          POSTGRES_DB: borrowloop_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U borrowloop_ci -d borrowloop_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    # Test-only app settings. The Google client values are placeholders: these
+    # tests never complete a Google sign-in. AUTH_SECRET is generated per run.
+    env:
+      DATABASE_URL: postgresql://borrowloop_ci:borrowloop_ci@localhost:5432/borrowloop_test
+      AUTH_TRUST_HOST: "true"
+      AUTH_GOOGLE_ID: e2e-placeholder-client-id
+      AUTH_GOOGLE_SECRET: e2e-placeholder-client-secret
+      NEXT_TELEMETRY_DISABLED: 1
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check the database is the disposable CI container
+        run: |
+          case "$DATABASE_URL" in
+            postgresql://borrowloop_ci:*@localhost:5432/borrowloop_test) ;;
+            *) echo "Refusing to run: DATABASE_URL is not the disposable CI database." >&2; exit 1 ;;
+          esac
+
+      - name: Wait for PostgreSQL
+        run: |
+          for attempt in $(seq 1 30); do
+            pg_isready -h localhost -p 5432 -U borrowloop_ci -d borrowloop_test && exit 0
+            sleep 2
+          done
+          echo "PostgreSQL did not become ready." >&2
+          exit 1
+
+      - name: Apply migrations (disposable CI database only)
+        run: npx prisma migrate deploy
+
+      - name: Generate a per-run AUTH_SECRET
+        run: |
+          secret="$(openssl rand -base64 32)"
+          echo "::add-mask::$secret"
+          echo "AUTH_SECRET=$secret" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: npm run build
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Playwright tests
+        run: npm run test:e2e
+
+      # Fail unless every E2E test ran and passed: no skips, no flaky passes.
+      - name: Check no E2E test was skipped
+        run: |
+          node - playwright-report/results.json <<'EOF'
+          const { stats } = JSON.parse(require("node:fs").readFileSync(process.argv[2], "utf8"));
+          console.log(`expected ${stats.expected}, skipped ${stats.skipped}, unexpected ${stats.unexpected}, flaky ${stats.flaky}`);
+          if (stats.expected === 0 || stats.skipped > 0 || stats.unexpected > 0 || stats.flaky > 0) process.exit(1);
+          EOF
+
+      - name: Upload Playwright report and traces
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  dependency-audit:
+    name: Dependency audit (npm audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      # Reads package-lock.json; no install needed. No --audit-level flag, so
+      # any advisory of any severity fails the job. Fix it or record a decision;
+      # never lower the threshold (docs/security.md §15).
+      - name: npm audit
+        run: npm audit
+
+  secret-scan:
+    name: Secret scan (Gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      # Full history, so every commit reachable from this PR is scanned.
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Pinned release, verified against a SHA-256 recorded here rather than a
+      # checksum downloaded from the same place.
+      - name: Install Gitleaks
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+
+      # --redact keeps secret values out of the log. --log-opts=HEAD limits the
+      # scan to this commit's history (for a PR: main plus the PR's commits),
+      # not every branch in the clone.
+      - name: Scan Git history
+        run: '"$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts=HEAD .'
+
+  deploy-preview:
+    name: Deploy preview (Vercel)
+    # Every pull request to main gets a preview after all mandatory checks pass.
+    if: github.event_name == 'pull_request'
+    needs: [checks, integration-tests, e2e, dependency-audit, secret-scan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: preview
+      url: ${{ steps.deploy.outputs.url }}
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_TELEMETRY_DISABLED: 1
+
+    steps:
+      # Not configured is a failure, never a silent pass. Secrets are also
+      # unavailable to pull requests from forks, which fail here too.
+      # VERCEL_TOKEN is given only to the steps that call Vercel, never to
+      # dependency installs.
+      - name: Check Vercel is configured
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          missing=""
+          [ -n "$VERCEL_TOKEN" ] || missing="$missing VERCEL_TOKEN"
+          [ -n "$VERCEL_ORG_ID" ] || missing="$missing VERCEL_ORG_ID"
+          [ -n "$VERCEL_PROJECT_ID" ] || missing="$missing VERCEL_PROJECT_ID"
+          if [ -n "$missing" ]; then
+            echo "::error::Vercel deployment is not configured. Missing repository secrets:$missing (docs/deployment.md)."
+            exit 1
+          fi
+
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@69.0.0
+
+      # Environment variables come from the Vercel project's Preview settings.
+      - name: Pull Vercel preview settings
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: vercel pull --yes --environment=preview --token="$VERCEL_TOKEN"
+
+      - name: Build
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: vercel build --token="$VERCEL_TOKEN"
+
+      - name: Deploy
+        id: deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          url="$(vercel deploy --prebuilt --token="$VERCEL_TOKEN")"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Deployed: $url" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-production:
+    name: Deploy production (Vercel)
+    # Runs after a merge to main, once all mandatory checks pass on main.
+    # Never runs migrations: production migrations are applied by a human
+    # before merging (docs/deployment.md).
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [checks, integration-tests, e2e, dependency-audit, secret-scan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_TELEMETRY_DISABLED: 1
+
+    steps:
+      # Not configured is a failure, never a silent pass. Secrets are also
+      # unavailable to pull requests from forks, which fail here too.
+      # VERCEL_TOKEN is given only to the steps that call Vercel, never to
+      # dependency installs.
+      - name: Check Vercel is configured
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          missing=""
+          [ -n "$VERCEL_TOKEN" ] || missing="$missing VERCEL_TOKEN"
+          [ -n "$VERCEL_ORG_ID" ] || missing="$missing VERCEL_ORG_ID"
+          [ -n "$VERCEL_PROJECT_ID" ] || missing="$missing VERCEL_PROJECT_ID"
+          if [ -n "$missing" ]; then
+            echo "::error::Vercel deployment is not configured. Missing repository secrets:$missing (docs/deployment.md)."
+            exit 1
+          fi
+
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@69.0.0
+
+      # Environment variables come from the Vercel project's Production settings.
+      - name: Pull Vercel production settings
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+
+      - name: Build
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: vercel build --prod --token="$VERCEL_TOKEN"
+
+      - name: Deploy
+        id: deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          url="$(vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN")"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Deployed: $url" >> "$GITHUB_STEP_SUMMARY"

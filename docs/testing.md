@@ -71,8 +71,12 @@ Highest priority first. These map to the biggest risks in `docs/security.md`.
 ## 4. Database integration tests
 
 - Use a **dedicated test PostgreSQL database**, never a shared dev or production database. The connection string comes from a test-only environment variable. Claude Code must not read or edit `.env*` files without explicit authorization.
-- Apply the schema to the test database through Prisma migrations. **Creating or running migrations, even against the test database, needs explicit human approval** until the team agrees on a standing rule for test databases.
-- Isolate tests: truncate tables or use per-test transactions between tests. ⚠ Choose the approach once Prisma is installed.
+- Apply the schema to the test database through Prisma migrations. **Creating or running migrations, even against the test database, needs explicit human approval**, with one standing exception below.
+- **Standing rule: disposable CI database (approved by Pranav, 2026-12-11, #27).** The `integration-tests` job in `ci.yml` may run `prisma migrate deploy` against its own PostgreSQL service container, and nothing else:
+  - The container is created for the job and destroyed with the runner. Its CI-only credentials (`borrowloop_ci`, database `borrowloop_test`) are written in the workflow, grant access to nothing else and aren't secrets.
+  - A guard step fails the job unless both `DATABASE_URL` and `TEST_DATABASE_URL` point at that container on `localhost`. No repository secret or shared, dev or production database URL is ever given to the job.
+  - The job only applies committed migrations (`migrate deploy`). Creating migrations (`migrate dev`), resets and every other database keep the human-approval rule.
+- Isolate tests: each suite tags its rows with a random per-run prefix and cleans up only its own rows, so suites can share one database and run in parallel. Never truncate shared tables.
 - Use factories that create `User` → `Community` → `Membership` → `Item` → `Loan` graphs, so cross-user and cross-community scenarios are cheap to write.
 - Concurrency tests (overlapping approvals) run against a real Postgres. They can't be simulated with mocks.
 
@@ -81,6 +85,10 @@ Highest priority first. These map to the biggest risks in `docs/security.md`.
 - Cover the critical flows: sign in → join community → create listing from photo (AI mocked at the server) → block dates → search → request → approve → pickup → return → rate. Plus chat between two participants, and an admin moderation flow.
 - **Google OAuth can't be automated reliably.** ⚠ Needs team decision (D14 in `docs/architecture.md`). One option is a test-only credentials or session-seeding path that's **only enabled when an explicit test flag is set and is impossible to enable in production**. Whatever is chosen must be reviewed against `docs/security.md`.
 - E2E runs against `npm run build && npm run start` (production mode) with the test database.
+- **Infrastructure (#27, 2026-12-11):** `@playwright/test` 1.66.0, `playwright.config.ts`, specs in `e2e/`, `npm run test:e2e`.
+  - **CI:** the `e2e` job runs them with bundled Chromium against a disposable PostgreSQL container, with migrations applied (§4). `AUTH_SECRET` is generated per run, and the Google client values are placeholders. The HTML report and traces are uploaded as an artifact when the job fails. The job fails if no test ran, or any test was skipped, flaky or failed.
+  - **Locally:** the config uses installed Google Chrome, so there's no browser download. Run `npm run build` first. Use test-only environment variables, not real credentials (`docs/deployment.md`).
+  - **Ownership:** `e2e/auth-gate.spec.ts` covers only the sign-in gate (US-1 AC2): redirect with return path, forged session cookie, off-site `callbackUrl`. The full user flow and its authentication strategy (D14) belong to #28.
 
 ## 6. TDD workflow (red, green, refactor)
 
@@ -120,33 +128,44 @@ Claude Code never runs a Git command that changes the index, history, refs, bran
 
 ## 8. Commands
 
-**Available now:**
-
 | Command | Purpose |
 | --- | --- |
 | `npm run lint` | ESLint |
-| `npx tsc --noEmit` | Type check |
+| `npm run format` / `npm run format:check` | Prettier write / check (config `.prettierrc.json`; Markdown, migrations and logs are ignored) |
+| `npm audit` | Dependency advisories. CI fails on any severity |
+| `npx tsc --noEmit` | Type check (run `npx next typegen` first on a fresh checkout) |
 | `npm run build` | Production build (also type-checks) |
+| `npm test` | Vitest "unit" project (`src/**`). Never touches a database |
+| `npm run test:db` | Vitest "db" project (`prisma/**` and listed `src/` suites) against the test database. Run locally by a human, and in CI against a disposable container (§4) |
+| `npm run test:coverage` | Both projects, with coverage |
+| `npm run test:e2e` | Playwright E2E against the production build (§5). Run `npm run build` first |
 
-**Planned (don't exist yet; names to be confirmed when tooling is added):** `npm test` (Vitest), `npm run test:coverage`, `npm run test:e2e` (Playwright).
+## 9. CI (GitHub Actions)
 
-## 9. Planned CI (GitHub Actions)
+> **Owner: Pranav** (#27). Updated 2026-12-11. Security gates are listed in `docs/security.md` §15.
 
-> **Not implemented.** There's no `.github/workflows/` directory. This is the intended design. **Owner: Pranav** (CI/CD, Sprint 1). The specific job steps below are proposed.
+On every pull request to `main` and every push to `main`:
 
-On every pull request to `main` (and on pushes to `main`):
+| Workflow | Steps | Status |
+| --- | --- | --- |
+| `ci.yml` job `checks` | `npm ci` → lint → Prettier on the PR's changed files → `next typegen` → `tsc --noEmit` → `npm test` (unit) → build | Added (#27) |
+| `ci.yml` job `integration-tests` | PostgreSQL 17 service container → health check and `pg_isready` → guard (disposable URL only) → `prisma migrate deploy` → `npm run test:db` → fail if any test was skipped | Added (#27) |
+| `ci.yml` job `e2e` | PostgreSQL 17 container → guard → `prisma migrate deploy` → build → Playwright Chromium → `npm run test:e2e` → fail on skipped or flaky → report and traces uploaded on failure | Added (#27) |
+| `ci.yml` jobs `deploy-preview`, `deploy-production` | After all five jobs above pass: Vercel CLI preview (PRs) or production (pushes to `main`). Fail if not configured | Added (#27). Needs Vercel setup (`docs/deployment.md`) |
+| `claude-review.yml` | C.L.E.A.R. review comment by `claude-code-action`. Fails if not configured or from a fork | Added (#27). Needs the Claude GitHub App and a secret (`docs/deployment.md`) |
+| `ci.yml` jobs `dependency-audit`, `secret-scan` | `npm audit`; Gitleaks over the full history (redacted) | Added (#27) |
+| `codeql.yml` | CodeQL `javascript-typescript`, `security-extended` queries (also weekly) | Added (#27) |
+| Planned (#28) | Coverage **failing below 70%**, the full E2E flow (⚠ depends on the D14 auth strategy) | — |
 
-1. `npm ci`
-2. `npm run lint`
-3. `npx tsc --noEmit`
-4. Unit and integration tests with coverage, **failing below 70%**, against a PostgreSQL **service container** with migrations applied
-5. `npm run build`
-6. Playwright E2E against the built app (⚠ depends on the D14 auth strategy)
+**Prettier baseline (pending).** About 69 existing files under `src/` and `prisma/` don't match Prettier yet. Reformatting them now would conflict with open PRs #63, #65 and #66, so CI checks only the files a PR changes. Once those PRs merge: run `npm run format` in one commit with no other changes, then replace the CI step with `npm run format:check`.
+
+**Database suites can't pass by skipping.** Each suite skips itself when `TEST_DATABASE_URL` is unset. In CI the variable is always set, and a final step reads Vitest's JSON report and fails the job if no tests ran or any test was skipped, todo or failed.
 
 CI rules:
+- **Lockfile changes use npm 11.19.1 or later** (CI's version with Node 24). Older npm (for example 11.6) prunes optional wasm32 entries such as `@emnapi/core` that newer npm requires, and `npm ci` then fails in every job. Check with `npm --version`; upgrade with `npm install -g npm@11.19.1`, or regenerate once with `npx npm@11.19.1 install --package-lock-only`.
 - No real Cloudinary calls. The SDK is mocked, and no production secrets are configured for test jobs.
 - Secrets, if any are ever needed, come from GitHub encrypted secrets, are never printed, and are never available to workflows triggered from forks.
-- Upload Playwright traces and reports as artifacts on failure.
+- Playwright reports and traces are uploaded as artifacts on failure (7-day retention). They come from test-only settings and contain no real credentials.
 
 ## 10. Definition of done (testing)
 
@@ -156,3 +175,13 @@ CI rules:
 - [ ] Cloudinary is mocked. No real API calls in tests
 - [ ] Coverage stays at or above 70% once tooling exists
 - [ ] Lint, type check, and build pass, with **actual output reported**
+
+### Security acceptance criteria (every PR)
+
+- [ ] The `docs/security.md` §14 checklist in the PR description is complete, with every unchecked item marked N/A and a reason
+- [ ] Every new Server Action, route handler and protected page has tests for the unauthenticated, cross-user and cross-community cases (and non-admin 403 where relevant)
+- [ ] Failure paths fail closed: tests show a failed guard, validation or dependency denies or rolls back (OWASP A10:2025)
+- [ ] CI is green, including CodeQL, with no new high or critical alert. No gate was weakened, skipped or given a lowered threshold to pass
+- [ ] No secrets, `.env*` files or PII in the diff, fixtures, logs or screenshots
+- [ ] New dependencies, GitHub Actions, migrations and `next.config.ts` changes were approved by a human, with their security impact noted
+- [ ] A separate session or human reviewed the PR using C.L.E.A.R. (`/review-pr`), and the PR has an AI disclosure

@@ -1,6 +1,6 @@
 # BorrowLoop: Security Requirements
 
-> **Status (2026-11-20):** No application code, authentication, database, or AI integration exists yet. These are **requirements for planned features**. Every PR that implements a feature must meet them. They expand on the Security section of `CLAUDE.md`.
+> **Status (updated 2026-12-11):** These are requirements for every feature, built or planned. Every PR that implements a feature must meet them. They expand on the Security section of `CLAUDE.md`.
 
 Related documents: `docs/PRD.md`, `docs/architecture.md` (guards and data flow), `docs/testing.md` (how each requirement is tested).
 
@@ -15,21 +15,24 @@ BorrowLoop holds personal data (names, emails, photos), private messages, loan h
 3. **Secret exposure:** API keys leaking into the browser bundle, logs, or commits.
 4. **Unsafe uploads:** malicious or oversized files.
 5. **Privacy leaks:** pickup locations, emails, or EXIF GPS data.
+6. **Supply chain:** a vulnerable or compromised npm package or GitHub Action.
 
-## 2. OWASP Top 10 mapping
+## 2. OWASP Top 10:2025 mapping
 
-| OWASP category | BorrowLoop requirement | Section |
+Mapped to the [OWASP Top 10:2025](https://owasp.org/Top10/2025/) (updated 2026-12-11, #27). The 2021 list's SSRF category is now part of A01, and A03 and A10 are new.
+
+| OWASP:2025 category | BorrowLoop requirement | Section |
 | --- | --- | --- |
-| A01 Broken Access Control | Server-side guards, community scoping (including notification recipients), loan ownership, admin-only moderation, chat and location privacy | §3–§6, §11 |
-| A02 Cryptographic Failures | HTTPS only (Vercel), secure session cookies via Auth.js, secrets server-only | §9 |
-| A03 Injection | Prisma query API only, Zod validation, plain-text rendering, prompt-injection handling | §6, §7, §10, §12 |
-| A04 Insecure Design | State machine enforced on the server, AI can't bypass moderation, agent can't submit loans | §5, §10 |
-| A05 Security Misconfiguration | No `NEXT_PUBLIC_` secrets, generic error messages, review of `next.config.ts` changes | §9, §13 |
-| A06 Vulnerable Components | Add dependencies only with human approval. Review `npm audit` output | §13 |
-| A07 Identification & Auth Failures | Auth.js + Google, auth checked in every action and route | §3 |
-| A08 Software & Data Integrity | Validate third-party responses (Cloudinary). CI secrets not exposed to forks | §7, `docs/testing.md` §9 |
-| A09 Logging & Monitoring Failures | Moderation decisions logged. No secrets or PII in logs | §5, §9 |
-| A10 SSRF | Never fetch user-supplied URLs on the server. Images come only from validated uploads | §8 |
+| A01 Broken Access Control | Server-side guards, community scoping in the query (including notification recipients), loan ownership, admin-only moderation, chat and location privacy. **SSRF:** never fetch user-supplied URLs on the server; `next/image` loads only our Cloudinary path | §3–§6, §8, §11, §13 |
+| A02 Security Misconfiguration | No `NEXT_PUBLIC_` secrets, generic error messages, reviewed `next.config.ts` changes, least-privilege workflow permissions | §9, §13, §15 |
+| A03 Software Supply Chain Failures | Dependencies added only with human approval, exact versions and a committed lockfile, `npm audit` reviewed, CodeQL in CI, no lowering audit thresholds or forced upgrades to make a gate pass | §13, §15 |
+| A04 Cryptographic Failures | HTTPS only (Vercel), secure session cookies via Auth.js, secrets server-only | §9 |
+| A05 Injection | Prisma query API only, Zod validation, plain-text rendering (no `dangerouslySetInnerHTML`), prompt-injection handling if AI returns | §6, §7, §10, §12 |
+| A06 Insecure Design | Loan state machine and listing review enforced on the server with conditional updates; AI can't bypass moderation; agent can't submit loans | §5, §10 |
+| A07 Authentication Failures | Auth.js + Google, authentication checked in every page, Server Action and route handler; membership rechecked per request, not cached in the session | §3, §4 |
+| A08 Software or Data Integrity Failures | Validate third-party responses (Cloudinary); CI secrets never exposed to fork PRs (`pull_request`, never `pull_request_target`); `persist-credentials: false` | §7, §15 |
+| A09 Security Logging and Alerting Failures | Moderation and review decisions recorded (who, what, when); CodeQL alerts in the Security tab; no secrets or PII in logs | §5, §9, §15 |
+| A10 Mishandling of Exceptional Conditions | **Fail closed:** a failed guard, parse, upload check or notifier denies or rolls back, never allows. Use Zod `safeParse` and typed errors; return user-safe messages; never leave a half-written event (notifications share the event's transaction) | §4, §7, §8 |
 
 ## 3. Authentication and authorization (server-side)
 
@@ -147,13 +150,14 @@ BorrowLoop holds personal data (names, emails, photos), private messages, loan h
 - Install dependencies only when a human asks. Prefer well-maintained packages, and review `npm audit` output when dependencies change.
 - Changes to `next.config.ts` (for example, `authInterrupts` or `serverActions.bodySizeLimit`) need human approval and a note on their security impact.
 - **`images.remotePatterns` (approved by Aarushi 2026-12-06, US-2):** `next/image` may load only `https://res.cloudinary.com/<CLOUDINARY_CLOUD_NAME>/image/upload/**`, with port and query string pinned to empty. Photo URLs come from `ItemPhoto.url`, written by our upload code and never typed by users, so this doesn't open server-side fetching of arbitrary URLs (SSRF). Without the cloud name set, no remote pattern is added. `images.maximumRedirects: 0`, because Next doesn't re-check a redirect's target against the patterns.
+- **`overrides` in `package.json` (#27, 2026-12-11):** `"@prisma/config": { "effect": "3.22.6" }`. Prisma 7.10.1, the newest 7.x, pins `effect@3.20.0`, which has a high-severity ReDoS advisory ([GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw), fixed after 3.22.0). 3.22.6 is a compatible minor release on the same major version; `prisma generate` and `prisma validate` still pass. Remove the override once a Prisma release depends on a fixed `effect`. Any new override needs the same note.
 - Consider security headers and a Content Security Policy (`node_modules/next/dist/docs/01-app/02-guides/content-security-policy.md`). ⚠ Needs team decision.
 
 ---
 
 ## 14. Pull request security checklist
 
-Copy into PR descriptions that touch application code.
+`.github/pull_request_template.md` includes this checklist. Keep the two in sync.
 
 **Authentication and authorization**
 - [ ] Every new Server Action, route handler, and protected page authenticates on the server
@@ -186,3 +190,33 @@ Copy into PR descriptions that touch application code.
 - [ ] No `.env*` files read, changed, or committed
 - [ ] New dependencies or `next.config.ts` changes were approved, and their security impact noted
 - [ ] No per-user or scoped data cached under a shared key
+
+## 15. CI security gates
+
+Issue #27. A gate is a check on every pull request to `main` that fails the PR.
+
+| Gate | Where | Status |
+| --- | --- | --- |
+| Lint, Prettier (changed files), type check, unit tests, build | `ci.yml` job `checks` | Added (#27) |
+| CodeQL static analysis (`javascript-typescript`, `security-extended` queries) | `codeql.yml`; alerts in the Security tab | Added (#27) |
+| Database integration tests (authorization, cross-community and cross-user cases against real Postgres), no skips allowed | `ci.yml` job `integration-tests`, disposable PostgreSQL container | Added (#27). Migrations run only against that container (`docs/testing.md` §4) |
+| `npm audit`, any severity fails | `ci.yml` job `dependency-audit` | Added (#27). 0 advisories on 2026-12-11 after `npm audit fix` (no `--force`) and the `effect` override (§13) |
+| Gitleaks secret scan of the full Git history, redacted | `ci.yml` job `secret-scan` (Gitleaks 8.30.1, SHA-256 pinned) | Added (#27) |
+| Gitleaks pre-commit hook on staged changes, redacted | `.githooks/pre-commit` | Added (#27). Each developer activates it (below) |
+| E2E sign-in gate (redirect, forged session cookie, off-site `callbackUrl`) in a real browser | `ci.yml` job `e2e` | Added (#27) |
+| AI PR review (C.L.E.A.R., §14 checklist, OWASP 2025) | `claude-review.yml` (`claude-code-action@v1`, read-only tools plus PR comments) | Added (#27). Fails until the Claude GitHub App and a secret are configured (`docs/deployment.md`) |
+| Deployments only after every gate above passes | `ci.yml` jobs `deploy-preview`, `deploy-production` | Added (#27). Fail until Vercel is configured. `VERCEL_TOKEN` reaches only the Vercel steps; CI never runs production migrations |
+
+Workflow rules: `permissions` are least privilege per job, checkout uses `persist-credentials: false`, and secrets are never available to pull requests from forks.
+
+**Gate rules.** Never lower the `npm audit` level, use `npm audit fix --force`, downgrade a package, or skip a gate to make CI pass. Never commit with `--no-verify` to get past the hook. A finding is fixed, or recorded here with a decision and a date.
+
+**Activate the pre-commit hook** (once per clone; the hook blocks every commit until Gitleaks is installed):
+
+```sh
+winget install --id Gitleaks.Gitleaks -e   # Windows; macOS: brew install gitleaks. Restart the terminal.
+git config core.hooksPath .githooks
+gitleaks version                           # 8.30.1 or later
+```
+
+**Gitleaks findings.** Output is redacted; never paste a secret value into an issue, PR or log. A real secret must be rotated, not just removed. A fake test value should be obviously fake (low entropy) or carry an inline `gitleaks:allow` comment, explained in the PR.
