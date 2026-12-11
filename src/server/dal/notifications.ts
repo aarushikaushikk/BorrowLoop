@@ -56,7 +56,9 @@ function userScope(user: AuthenticatedUser) {
  *   was removed stops seeing that community's notifications.
  * - The content is joined in from the listing: its title, the lender's name
  *   (never an email), and for a rejection the final reason and note.
- * - A notification whose listing is gone is skipped.
+ * - A due-tomorrow reminder (US-6 AC2) shows the item's title and the loan's
+ *   end date.
+ * - A notification whose listing (or, for a reminder, loan) is gone is skipped.
  */
 export async function listNotifications(
   user: AuthenticatedUser,
@@ -83,6 +85,7 @@ export async function listNotifications(
           owner: { select: { name: true } },
         },
       },
+      loan: { select: { id: true, endDate: true } },
     },
   });
 
@@ -121,9 +124,20 @@ export async function listNotifications(
             },
           },
         ];
-      case NotificationType.LOAN_DUE_TOMORROW:
-        // RED stub: the reminder view arrives in the GREEN step.
-        return [];
+      case NotificationType.LOAN_DUE_TOMORROW: {
+        const { loan } = row;
+        if (!loan) {
+          return [];
+        }
+        return [
+          {
+            ...base,
+            kind: "loan_due_tomorrow",
+            listing: { id: item.id, title: item.title },
+            loan: { id: loan.id, endDate: loan.endDate },
+          },
+        ];
+      }
     }
   });
 }

@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
-import { LoanStatus } from "@/generated/prisma/enums";
+import { BorrowRequestStatus, LoanStatus } from "@/generated/prisma/enums";
 import type { AuthenticatedUser } from "@/server/auth/guards";
 import { getDb } from "@/server/db/client";
 import { isOverdue } from "@/server/domain/loan-due-dates";
@@ -173,28 +173,102 @@ export type MyPendingRequest = {
   endDate: Date;
 };
 
-/** The borrower cancels their own pending request (AC1: Requested → Cancelled). RED stub. */
+const lockedRequestRowsSchema = z.array(
+  z.object({ id: z.string(), status: z.enum(BorrowRequestStatus), borrowerId: z.string() }),
+);
+
+/** The lifecycle state of a request that hasn't become a loan. An approved request is cancelled through its loan. */
+const STATE_OF_REQUEST_STATUS: Partial<Record<BorrowRequestStatus, LoanState>> = {
+  PENDING: "REQUESTED",
+  DECLINED: "DECLINED",
+  CANCELLED: "CANCELLED",
+};
+
+/**
+ * Locks a request in `communityId` whose borrower or item owner is `userId`,
+ * or returns null. Only the request row is locked, so it never waits behind
+ * an approval's item lock while holding something the approval needs.
+ */
+async function lockParticipantRequest(tx: Tx, userId: string, input: { communityId: string; requestId: string }) {
+  const rows = lockedRequestRowsSchema.parse(
+    await tx.$queryRaw(Prisma.sql`
+      SELECT r."id", r."status"::text AS "status", r."borrowerId"
+      FROM "BorrowRequest" r
+      JOIN "Item" i ON i."id" = r."itemId"
+      WHERE r."id" = ${input.requestId}
+        AND i."communityId" = ${input.communityId}
+        AND (r."borrowerId" = ${userId} OR i."ownerId" = ${userId})
+      FOR UPDATE OF r
+    `),
+  );
+  return rows[0] ?? null;
+}
+
+/**
+ * The borrower cancels their own pending request (AC1: Requested → Cancelled).
+ *
+ * - "not_found" (nothing written) unless `user` is the request's borrower or
+ *   the item's owner, the item is in `communityId`, and `user` is still a
+ *   member there.
+ * - "not_allowed" (nothing written) when the lifecycle refuses: the lender
+ *   can't cancel, and a request that's approved (now a loan), declined or
+ *   cancelled can't be cancelled here.
+ * An approval waiting on the same request sees it CANCELLED and creates no
+ * loan; a cancel waiting on an approval sees it APPROVED and refuses.
+ */
 export async function cancelLoanRequest(
   user: AuthenticatedUser,
   input: { communityId: string; requestId: string },
   getClient: () => Pick<PrismaClient, "$transaction"> = getDb,
 ): Promise<TransitionLoanResult> {
-  void user;
-  void input;
-  void getClient;
-  throw new Error("not implemented");
+  return getClient().$transaction(async (tx): Promise<TransitionLoanResult> => {
+    const request = await lockParticipantRequest(tx, user.id, input);
+    if (!request) {
+      return "not_found";
+    }
+    if (!(await lockMembership(tx, user.id, input.communityId))) {
+      return "not_found";
+    }
+
+    const from = STATE_OF_REQUEST_STATUS[request.status];
+    const decision = from
+      ? decideLoanTransition({
+          from,
+          action: "cancel",
+          actor: request.borrowerId === user.id ? "borrower" : "lender",
+        })
+      : null;
+    if (!decision?.ok) {
+      return "not_allowed";
+    }
+
+    const { count } = await tx.borrowRequest.updateMany({
+      where: { id: request.id, status: BorrowRequestStatus.PENDING },
+      data: { status: BorrowRequestStatus.CANCELLED },
+    });
+    return count === 1 ? "ok" : "not_allowed";
+  });
 }
 
-/** The session user's pending requests in `communityId`, as the borrower. RED stub. */
+/**
+ * The session user's pending requests in `communityId`, as the borrower,
+ * soonest start first. Scoped in the query: the user's own PENDING requests,
+ * for items in `communityId`, while the user is a member there.
+ */
 export async function listMyPendingRequests(
   user: AuthenticatedUser,
   communityId: string,
   getClient: () => Pick<PrismaClient, "borrowRequest"> = getDb,
 ): Promise<MyPendingRequest[]> {
-  void user;
-  void communityId;
-  void getClient;
-  throw new Error("not implemented");
+  return getClient().borrowRequest.findMany({
+    where: {
+      borrowerId: user.id,
+      status: BorrowRequestStatus.PENDING,
+      item: { communityId, community: { memberships: { some: { userId: user.id } } } },
+    },
+    orderBy: [{ startDate: "asc" }, { id: "asc" }],
+    select: { id: true, startDate: true, endDate: true, item: { select: { id: true, title: true } } },
+  });
 }
 
 /**

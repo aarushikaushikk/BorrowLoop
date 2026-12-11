@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { CommunitySubpageLink } from "@/app/(app)/c/[communityId]/community-subpage-link";
 import { MyLoansContent } from "@/app/(app)/c/[communityId]/loans/my-loans-content";
+import { MyRequestsContent } from "@/app/(app)/c/[communityId]/loans/my-requests-content";
 
 export const metadata: Metadata = {
   title: "My loans · BorrowLoop",
@@ -25,6 +26,11 @@ export default function MyLoansPage({ params }: PageProps<"/c/[communityId]/loan
         }
       >
         <MyLoansContent params={params} />
+      </Suspense>
+
+      {/* The borrower's pending requests; renders nothing when there are none. */}
+      <Suspense fallback={null}>
+        <MyRequestsContent params={params} />
       </Suspense>
     </main>
   );

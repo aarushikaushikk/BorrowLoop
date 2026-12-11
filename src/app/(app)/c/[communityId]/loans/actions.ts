@@ -3,8 +3,9 @@
 import { refresh } from "next/cache";
 import { COMMUNITIES_PATH } from "@/lib/auth/routes";
 import { parseLoanActionInput } from "@/lib/validation/loan";
+import { parseReviewLoanRequest } from "@/lib/validation/loan-request";
 import { getCommunityAccess } from "@/server/auth/community-access";
-import { transitionLoan, type LoanTransitionAction } from "@/server/dal/loans";
+import { cancelLoanRequest, transitionLoan, type LoanTransitionAction } from "@/server/dal/loans";
 
 /** The result shown by a loan's pickup, return or cancel button. */
 export type LoanActionState = { status: "idle" } | { status: "error"; message: string } | { status: "done" };
@@ -12,6 +13,11 @@ export type LoanActionState = { status: "idle" } | { status: "error"; message: s
 const LOAN_ACTION_FAILED: LoanActionState = {
   status: "error",
   message: "We couldn't update that loan. Refresh the page and try again.",
+};
+
+const CANCEL_REQUEST_FAILED: LoanActionState = {
+  status: "error",
+  message: "We couldn't cancel that request. Refresh the page and try again.",
 };
 
 /**
@@ -79,10 +85,39 @@ export async function confirmReturnAction(_previousState: LoanActionState, formD
   return runLoanAction("confirmReturn", formData);
 }
 
-/** The borrower cancels their own pending request. RED stub. */
+/**
+ * The borrower cancels their own pending request (AC1: Requested → Cancelled).
+ * The same checks as the loan actions: the guard first (its redirect
+ * propagates), then exactly a valid `requestId`, then the data layer locks the
+ * request and asks the lifecycle. Every failure gets one generic message.
+ */
 export async function cancelRequestAction(_previousState: LoanActionState, formData: FormData): Promise<LoanActionState> {
-  void formData;
-  throw new Error("not implemented");
+  const { user, access } = await getCommunityAccess({
+    params: { communityId: formData.get("communityId") },
+    level: "member",
+    callbackPath: COMMUNITIES_PATH,
+  });
+  if (access.decision !== "allow") {
+    return CANCEL_REQUEST_FAILED;
+  }
+
+  const input = parseReviewLoanRequest(submittedFields(formData));
+  if (!input) {
+    return CANCEL_REQUEST_FAILED;
+  }
+
+  let result: Awaited<ReturnType<typeof cancelLoanRequest>>;
+  try {
+    result = await cancelLoanRequest({ id: user.id }, { communityId: access.communityId, requestId: input.requestId });
+  } catch {
+    return CANCEL_REQUEST_FAILED;
+  }
+  if (result !== "ok") {
+    return CANCEL_REQUEST_FAILED;
+  }
+
+  refresh();
+  return { status: "done" };
 }
 
 /** The borrower cancels an approved loan, freeing its dates. */
