@@ -199,6 +199,7 @@ Issue #27. A gate is a check on every pull request to `main` that fails the PR.
 | --- | --- | --- |
 | Lint, Prettier (changed files), type check, unit tests, build | `ci.yml` job `checks` | Added (#27) |
 | CodeQL static analysis (`javascript-typescript`, `security-extended` queries) | `codeql.yml`; alerts in the Security tab | Added (#27) |
+| Database integration tests (authorization, cross-community and cross-user cases against real Postgres), no skips allowed | `ci.yml` job `integration-tests`, disposable PostgreSQL container | Added (#27). Migrations run only against that container (`docs/testing.md` §4) |
 | `npm audit`, any severity fails | `ci.yml` job `dependency-audit` | Added (#27). 0 advisories on 2026-12-11 after `npm audit fix` (no `--force`) and the `effect` override (§13) |
 | Gitleaks secret scan of the full Git history, redacted | `ci.yml` job `secret-scan` (Gitleaks 8.30.1, SHA-256 pinned) | Added (#27) |
 | Gitleaks pre-commit hook on staged changes, redacted | `.githooks/pre-commit` | Added (#27). Each developer activates it (below) |

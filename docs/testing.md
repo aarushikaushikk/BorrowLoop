@@ -71,8 +71,12 @@ Highest priority first. These map to the biggest risks in `docs/security.md`.
 ## 4. Database integration tests
 
 - Use a **dedicated test PostgreSQL database**, never a shared dev or production database. The connection string comes from a test-only environment variable. Claude Code must not read or edit `.env*` files without explicit authorization.
-- Apply the schema to the test database through Prisma migrations. **Creating or running migrations, even against the test database, needs explicit human approval** until the team agrees on a standing rule for test databases.
-- Isolate tests: truncate tables or use per-test transactions between tests. ⚠ Choose the approach once Prisma is installed.
+- Apply the schema to the test database through Prisma migrations. **Creating or running migrations, even against the test database, needs explicit human approval**, with one standing exception below.
+- **Standing rule: disposable CI database (approved by Pranav, 2026-12-11, #27).** The `integration-tests` job in `ci.yml` may run `prisma migrate deploy` against its own PostgreSQL service container, and nothing else:
+  - The container is created for the job and destroyed with the runner. Its CI-only credentials (`borrowloop_ci`, database `borrowloop_test`) are written in the workflow, grant access to nothing else and aren't secrets.
+  - A guard step fails the job unless both `DATABASE_URL` and `TEST_DATABASE_URL` point at that container on `localhost`. No repository secret or shared, dev or production database URL is ever given to the job.
+  - The job only applies committed migrations (`migrate deploy`). Creating migrations (`migrate dev`), resets and every other database keep the human-approval rule.
+- Isolate tests: each suite tags its rows with a random per-run prefix and cleans up only its own rows, so suites can share one database and run in parallel. Never truncate shared tables.
 - Use factories that create `User` → `Community` → `Membership` → `Item` → `Loan` graphs, so cross-user and cross-community scenarios are cheap to write.
 - Concurrency tests (overlapping approvals) run against a real Postgres. They can't be simulated with mocks.
 
@@ -128,7 +132,7 @@ Claude Code never runs a Git command that changes the index, history, refs, bran
 | `npx tsc --noEmit` | Type check (run `npx next typegen` first on a fresh checkout) |
 | `npm run build` | Production build (also type-checks) |
 | `npm test` | Vitest "unit" project (`src/**`). Never touches a database |
-| `npm run test:db` | Vitest "db" project (`prisma/**` and listed `src/` suites) against the test database. Human-run |
+| `npm run test:db` | Vitest "db" project (`prisma/**` and listed `src/` suites) against the test database. Run locally by a human, and in CI against a disposable container (§4) |
 | `npm run test:coverage` | Both projects, with coverage |
 
 **Planned:** `npm run test:e2e` (Playwright, #27 and #28).
@@ -142,12 +146,15 @@ On every pull request to `main` and every push to `main`:
 | Workflow | Steps | Status |
 | --- | --- | --- |
 | `ci.yml` job `checks` | `npm ci` → lint → Prettier on the PR's changed files → `next typegen` → `tsc --noEmit` → `npm test` (unit) → build | Added (#27) |
+| `ci.yml` job `integration-tests` | PostgreSQL 17 service container → health check and `pg_isready` → guard (disposable URL only) → `prisma migrate deploy` → `npm run test:db` → fail if any test was skipped | Added (#27) |
 | `ci.yml` jobs `dependency-audit`, `secret-scan` | `npm audit`; Gitleaks over the full history (redacted) | Added (#27) |
 | `codeql.yml` | CodeQL `javascript-typescript`, `security-extended` queries (also weekly) | Added (#27) |
-| Planned (#27) | Integration tests against a PostgreSQL service container, AI PR review, Playwright E2E, preview and production deploys | — |
+| Planned (#27) | AI PR review, Playwright E2E, preview and production deploys | — |
 | Planned (#28) | Coverage **failing below 70%**, the full E2E flow (⚠ depends on the D14 auth strategy) | — |
 
 **Prettier baseline (pending).** About 69 existing files under `src/` and `prisma/` don't match Prettier yet. Reformatting them now would conflict with open PRs #63, #65 and #66, so CI checks only the files a PR changes. Once those PRs merge: run `npm run format` in one commit with no other changes, then replace the CI step with `npm run format:check`.
+
+**Database suites can't pass by skipping.** Each suite skips itself when `TEST_DATABASE_URL` is unset. In CI the variable is always set, and a final step reads Vitest's JSON report and fails the job if no tests ran or any test was skipped, todo or failed.
 
 CI rules:
 - No real Cloudinary calls. The SDK is mocked, and no production secrets are configured for test jobs.

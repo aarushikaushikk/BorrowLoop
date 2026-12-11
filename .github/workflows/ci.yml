@@ -74,6 +74,89 @@ jobs:
         env:
           NEXT_TELEMETRY_DISABLED: 1
 
+  integration-tests:
+    name: Integration tests (PostgreSQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # Disposable database: created for this job and destroyed with the runner.
+    # These credentials are CI-only, grant access to nothing else and are not
+    # secrets. Never point this job at a shared, dev or production database
+    # (docs/testing.md §4).
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: borrowloop_ci
+          POSTGRES_PASSWORD: borrowloop_ci
+          POSTGRES_DB: borrowloop_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U borrowloop_ci -d borrowloop_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    env:
+      # Prisma migrations read DATABASE_URL (prisma.config.ts); the "db" Vitest
+      # project reads TEST_DATABASE_URL. Both point at the disposable database.
+      DATABASE_URL: postgresql://borrowloop_ci:borrowloop_ci@localhost:5432/borrowloop_test
+      TEST_DATABASE_URL: postgresql://borrowloop_ci:borrowloop_ci@localhost:5432/borrowloop_test
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Fail closed: refuse to migrate or test anything but the local container.
+      - name: Check the database is the disposable CI container
+        run: |
+          for url in "$DATABASE_URL" "$TEST_DATABASE_URL"; do
+            case "$url" in
+              postgresql://borrowloop_ci:*@localhost:5432/borrowloop_test) ;;
+              *) echo "Refusing to run: a database URL is not the disposable CI database." >&2; exit 1 ;;
+            esac
+          done
+
+      - name: Wait for PostgreSQL
+        run: |
+          for attempt in $(seq 1 30); do
+            pg_isready -h localhost -p 5432 -U borrowloop_ci -d borrowloop_test && exit 0
+            sleep 2
+          done
+          echo "PostgreSQL did not become ready." >&2
+          exit 1
+
+      - name: Apply migrations (disposable CI database only)
+        run: npx prisma migrate deploy
+
+      - name: Database integration tests
+        run: npm run test:db -- --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/db-tests.json"
+
+      # The suites skip themselves when TEST_DATABASE_URL is missing, which
+      # would pass silently. Fail unless every test actually ran and passed.
+      - name: Check no database test was skipped
+        run: |
+          node - "$RUNNER_TEMP/db-tests.json" <<'EOF'
+          const report = JSON.parse(require("node:fs").readFileSync(process.argv[2], "utf8"));
+          const results = report.testResults.flatMap((file) => file.assertionResults);
+          const notPassed = results.filter((test) => test.status !== "passed");
+          console.log(`${report.testResults.length} files, ${results.length} tests, ${notPassed.length} not passed`);
+          for (const test of notPassed) console.log(`  ${test.status}: ${test.fullName}`);
+          if (report.testResults.length === 0 || results.length === 0 || notPassed.length > 0) process.exit(1);
+          EOF
+
   dependency-audit:
     name: Dependency audit (npm audit)
     runs-on: ubuntu-latest

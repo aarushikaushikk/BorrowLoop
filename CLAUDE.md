@@ -72,7 +72,7 @@ Ownership for Sprint 2, Sprint 3, and the Borrow Match agent is **undecided**. D
 - `npx tsc --noEmit`: type-check without building
 
 - `npm test`: unit tests (`src/**`). Never touches a database.
-- `npm run test:db`: database suites (`prisma/**`) against the test database. The human runs these.
+- `npm run test:db`: database suites (`prisma/**`) against the test database. Locally the human runs these; CI runs them against a disposable PostgreSQL container (`docs/testing.md` §4).
 - `npm run test:coverage`: both, with coverage.
 
 **MCP:** the project-scoped Playwright MCP server (`.mcp.json`) drives a browser against the **local dev server only**. Setup, the manual Google sign-in step, and safety rules are in `docs/mcp/playwright-mcp.md`.
@@ -98,7 +98,7 @@ Don't install dependencies (test tooling included) unless the human asks you to.
 - Enforce **authentication and authorization on the server** for every read and mutation. Client-side checks are only for UX.
 - Scope community data to the communities the authenticated user is permitted to access. Check membership and role (member vs. admin) in the query or the guard, never by trusting client-supplied IDs.
 - Keep database access in server-only modules, and never import them into Client Components.
-- Schema changes go through **Prisma migrations**. Aarushi owns the schema, so coordinate with them before changing it, and get explicit human approval before creating or running any migration.
+- Schema changes go through **Prisma migrations**. Aarushi owns the schema, so coordinate with them before changing it, and get explicit human approval before creating or running any migration. The one standing exception is CI's `prisma migrate deploy` against its disposable PostgreSQL container (`docs/testing.md` §4).
 - Write modular, maintainable code with explicit error handling. Return user-safe error messages and keep internal details out of responses.
 
 ## AI features (not in use)
