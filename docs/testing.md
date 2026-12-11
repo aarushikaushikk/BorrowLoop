@@ -157,6 +157,7 @@ On every pull request to `main` and every push to `main`:
 **Database suites can't pass by skipping.** Each suite skips itself when `TEST_DATABASE_URL` is unset. In CI the variable is always set, and a final step reads Vitest's JSON report and fails the job if no tests ran or any test was skipped, todo or failed.
 
 CI rules:
+- **Lockfile changes use npm 11.19.1 or later** (CI's version with Node 24). Older npm (for example 11.6) prunes optional wasm32 entries such as `@emnapi/core` that newer npm requires, and `npm ci` then fails in every job. Check with `npm --version`; upgrade with `npm install -g npm@11.19.1`, or regenerate once with `npx npm@11.19.1 install --package-lock-only`.
 - No real Cloudinary calls. The SDK is mocked, and no production secrets are configured for test jobs.
 - Secrets, if any are ever needed, come from GitHub encrypted secrets, are never printed, and are never available to workflows triggered from forks.
 - Upload Playwright traces and reports as artifacts on failure.
