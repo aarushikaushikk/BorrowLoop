@@ -4,9 +4,6 @@ on:
   pull_request:
     branches:
       - main
-      # Current stacked-PR base branches. Remove these once they merge into main.
-      - chore/project3-scaffold
-      - chore/claude-code-setup
   push:
     branches:
       - main
@@ -22,7 +19,7 @@ concurrency:
 
 jobs:
   checks:
-    name: Lint, type-check, and build
+    name: Lint, type-check, unit tests, and build
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -53,6 +50,11 @@ jobs:
 
       - name: Type-check
         run: npx tsc --noEmit
+
+      # Unit project only (src/**). It never touches a database; the "db"
+      # project needs a test database and runs separately.
+      - name: Unit tests
+        run: npm test
 
       - name: Build
         run: npm run build
