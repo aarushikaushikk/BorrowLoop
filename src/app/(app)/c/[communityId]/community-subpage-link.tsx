@@ -17,7 +17,7 @@ export async function CommunitySubpageLink({
   label,
 }: {
   params: Promise<unknown>;
-  subpath: "" | "/my-listings";
+  subpath: "" | "/my-listings" | "/loans";
   label: string;
 }): Promise<ReactElement | null> {
   const parsed = communityParamsSchema.safeParse(await params);

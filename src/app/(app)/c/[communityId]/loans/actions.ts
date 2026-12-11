@@ -1,21 +1,85 @@
 "use server";
 
-// RED stub: types and signatures only. The behavior arrives in the GREEN step.
+import { refresh } from "next/cache";
+import { COMMUNITIES_PATH } from "@/lib/auth/routes";
+import { parseLoanActionInput } from "@/lib/validation/loan";
+import { getCommunityAccess } from "@/server/auth/community-access";
+import { transitionLoan, type LoanTransitionAction } from "@/server/dal/loans";
 
 /** The result shown by a loan's pickup, return or cancel button. */
 export type LoanActionState = { status: "idle" } | { status: "error"; message: string } | { status: "done" };
 
+const LOAN_ACTION_FAILED: LoanActionState = {
+  status: "error",
+  message: "We couldn't update that loan. Refresh the page and try again.",
+};
+
+/**
+ * The submitted fields other than the community ID, which the guard reads, and
+ * React's own `$ACTION_` fields. The strict loan schema rejects anything else.
+ */
+function submittedFields(formData: FormData): Record<string, FormDataEntryValue> {
+  const fields: Record<string, FormDataEntryValue> = {};
+  formData.forEach((value, key) => {
+    if (key !== "communityId" && !key.startsWith("$ACTION_")) {
+      fields[key] = value;
+    }
+  });
+  return fields;
+}
+
+/**
+ * The shared body of the loan actions (US-6 AC1). Server Actions are public
+ * POST endpoints, so each one checks everything itself:
+ * 1. Session and membership through the US-1 guard, outside any try/catch so
+ *    its sign-in redirect propagates. Only `communityId` is read for it.
+ * 2. The rest of the form must be exactly a valid `loanId`. The actor, status
+ *    and dates come from the session and the database.
+ * 3. The data layer locks the loan, re-checks participation and membership,
+ *    and asks the lifecycle whether this participant may act.
+ * Every failure, including thrown errors, gets one generic message.
+ * `refresh()` runs once, only after the loan changed.
+ */
+async function runLoanAction(action: LoanTransitionAction, formData: FormData): Promise<LoanActionState> {
+  const { user, access } = await getCommunityAccess({
+    params: { communityId: formData.get("communityId") },
+    level: "member",
+    callbackPath: COMMUNITIES_PATH,
+  });
+  if (access.decision !== "allow") {
+    return LOAN_ACTION_FAILED;
+  }
+
+  const input = parseLoanActionInput(submittedFields(formData));
+  if (!input) {
+    return LOAN_ACTION_FAILED;
+  }
+
+  let result: Awaited<ReturnType<typeof transitionLoan>>;
+  try {
+    result = await transitionLoan({ id: user.id }, { communityId: access.communityId, loanId: input.loanId, action });
+  } catch {
+    return LOAN_ACTION_FAILED;
+  }
+  if (result !== "ok") {
+    return LOAN_ACTION_FAILED;
+  }
+
+  refresh();
+  return { status: "done" };
+}
+
+/** The lender confirms the borrower picked the item up. */
 export async function confirmPickupAction(_previousState: LoanActionState, formData: FormData): Promise<LoanActionState> {
-  void formData;
-  throw new Error("not implemented");
+  return runLoanAction("confirmPickup", formData);
 }
 
+/** The lender confirms the item came back. */
 export async function confirmReturnAction(_previousState: LoanActionState, formData: FormData): Promise<LoanActionState> {
-  void formData;
-  throw new Error("not implemented");
+  return runLoanAction("confirmReturn", formData);
 }
 
+/** The borrower cancels an approved loan, freeing its dates. */
 export async function cancelLoanAction(_previousState: LoanActionState, formData: FormData): Promise<LoanActionState> {
-  void formData;
-  throw new Error("not implemented");
+  return runLoanAction("cancel", formData);
 }

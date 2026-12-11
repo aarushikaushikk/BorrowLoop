@@ -1,9 +1,10 @@
 import "server-only";
 import { z } from "zod";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
-import { BorrowRequestStatus, LoanStatus } from "@/generated/prisma/enums";
+import { BorrowRequestStatus } from "@/generated/prisma/enums";
 import type { AuthenticatedUser } from "@/server/auth/guards";
 import { getDb } from "@/server/db/client";
+import { RESERVING_LOAN_STATUSES } from "@/server/dal/loans";
 import { assertValidDayRange, decideLoanRequest, hasConflict, type DayRange } from "@/server/domain/booking";
 import type { LoanRequestNotifier } from "@/server/notifications/loan-request-notifier";
 
@@ -107,7 +108,8 @@ async function lockMembership(tx: Tx, userId: string, communityId: string): Prom
 }
 
 /**
- * The item's unavailable ranges that touch `range`: ACTIVE or OVERDUE loans
+ * The item's unavailable ranges that touch `range`: reserving loans (approved,
+ * picked up or legacy OVERDUE)
  * and lender-blocked ranges. Pending, declined, cancelled and returned
  * bookings reserve nothing. The overlap filter only narrows the read; the
  * decision itself is the domain's.
@@ -115,7 +117,7 @@ async function lockMembership(tx: Tx, userId: string, communityId: string): Prom
 async function loadUnavailable(tx: Tx, itemId: string, range: DayRange): Promise<DayRange[]> {
   const touching = { startDate: { lte: range.endDate }, endDate: { gte: range.startDate } };
   const loans = await tx.loan.findMany({
-    where: { itemId, status: { in: [LoanStatus.ACTIVE, LoanStatus.OVERDUE] }, ...touching },
+    where: { itemId, status: { in: [...RESERVING_LOAN_STATUSES] }, ...touching },
     select: { startDate: true, endDate: true },
   });
   const blocks = await tx.availability.findMany({
@@ -133,7 +135,7 @@ async function loadUnavailable(tx: Tx, itemId: string, range: DayRange): Promise
  * - "not_found" unless the item is PUBLISHED, in `communityId`, and `user` is
  *   a member of that community.
  * - "own_item" when `user` owns the item (AC4), whatever the dates.
- * - "unavailable" when the range overlaps an ACTIVE/OVERDUE loan or a blocked
+ * - "unavailable" when the range overlaps a reserving loan or a blocked
  *   range (AC1). Overlapping PENDING requests are allowed.
  * Nothing is written unless the result is `{ id }`.
  */
@@ -183,7 +185,7 @@ export async function createLoanRequest(
  *   and the borrower are members of that community. A repeated or concurrent
  *   approval of the same request is "not_found" once the first commits.
  * - "unavailable" (request left PENDING) when its dates now overlap an
- *   ACTIVE/OVERDUE loan or a blocked range, re-checked under the locks.
+ *   reserving loan or a blocked range, re-checked under the locks.
  * The loan's borrower and dates come from the stored request, and the lender
  * is the session user. Other overlapping requests stay PENDING.
  */

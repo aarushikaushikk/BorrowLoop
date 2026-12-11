@@ -1,13 +1,27 @@
 import "server-only";
-import type { PrismaClient } from "@/generated/prisma/client";
+import { z } from "zod";
+import { Prisma, type PrismaClient } from "@/generated/prisma/client";
+import { LoanStatus } from "@/generated/prisma/enums";
 import type { AuthenticatedUser } from "@/server/auth/guards";
 import { getDb } from "@/server/db/client";
-import type { LoanActor, LoanState } from "@/server/domain/loan-lifecycle";
+import { isOverdue } from "@/server/domain/loan-due-dates";
+import { decideLoanTransition, type LoanActor, type LoanState } from "@/server/domain/loan-lifecycle";
 
 // Loans after approval (US-6 #12): pickup, return, borrower cancellation, and
 // the participant-only "My loans" list.
 //
-// RED stub: types and signatures only. The behavior arrives in the GREEN step.
+// Stored statuses map onto the lifecycle (src/server/domain/loan-lifecycle.ts):
+// ACTIVE is "Approved", and the legacy OVERDUE (never written) reads as
+// PICKED_UP. Overdue itself is computed (loan-due-dates.ts), never stored.
+//
+// Concurrency: one READ COMMITTED transaction locks the loan row FOR UPDATE,
+// then share-locks the acting user's membership, the same membership lock US-5
+// takes. The locking statements also authorize: they match only a loan in
+// `communityId` that the session user takes part in, and PostgreSQL re-checks
+// them against the latest row version after waiting. The write is conditional
+// on the status that was read, so two racing actions can't both apply.
+// Prisma's query API has no row-locking reads, so those two statements are
+// parameterized `Prisma.sql` templates: every value is a bind parameter.
 
 /** The Prisma surface loans use. Every mutation runs in one interactive transaction. */
 export type LoanDb = Pick<PrismaClient, "$transaction" | "loan">;
@@ -24,12 +38,14 @@ export type LoanTransitionAction = "confirmPickup" | "confirmReturn" | "cancel";
  */
 export type TransitionLoanResult = "ok" | "not_found" | "not_allowed";
 
+type LoanViewState = Extract<LoanState, "APPROVED" | "PICKED_UP" | "RETURNED" | "CANCELLED">;
+
 /** One loan on the session user's "My loans" page. */
 export type MyLoan = {
   id: string;
   /** The session user's side of the loan. */
   role: LoanActor;
-  state: Extract<LoanState, "APPROVED" | "PICKED_UP" | "RETURNED" | "CANCELLED">;
+  state: LoanViewState;
   item: { id: string; title: string };
   /** The other participant's display name (never an email). */
   otherPartyName: string | null;
@@ -38,28 +54,162 @@ export type MyLoan = {
   overdue: boolean;
 };
 
+/**
+ * Stored statuses whose dates stay reserved: approved, picked up, and the
+ * legacy OVERDUE. Returned and cancelled loans free their dates (US-5, US-6).
+ */
+export const RESERVING_LOAN_STATUSES: readonly LoanStatus[] = [
+  LoanStatus.ACTIVE,
+  LoanStatus.PICKED_UP,
+  LoanStatus.OVERDUE,
+];
+
+type Tx = Prisma.TransactionClient;
+
+const STATE_OF_STATUS: Record<LoanStatus, LoanViewState> = {
+  ACTIVE: "APPROVED",
+  PICKED_UP: "PICKED_UP",
+  OVERDUE: "PICKED_UP",
+  RETURNED: "RETURNED",
+  CANCELLED: "CANCELLED",
+};
+
+/** The stored status for each state a loan action can lead to. */
+const STATUS_OF_STATE: Partial<Record<LoanState, LoanStatus>> = {
+  PICKED_UP: LoanStatus.PICKED_UP,
+  RETURNED: LoanStatus.RETURNED,
+  CANCELLED: LoanStatus.CANCELLED,
+};
+
+const lockedLoanRowsSchema = z.array(
+  z.object({ id: z.string(), status: z.enum(LoanStatus), borrowerId: z.string(), lenderId: z.string() }),
+);
+const idRowsSchema = z.array(z.object({ id: z.string() }));
+
+/** Locks a loan in `communityId` that `userId` takes part in, or returns null. */
+async function lockParticipantLoan(tx: Tx, userId: string, input: { communityId: string; loanId: string }) {
+  const rows = lockedLoanRowsSchema.parse(
+    await tx.$queryRaw(Prisma.sql`
+      SELECT l."id", l."status"::text AS "status", l."borrowerId", l."lenderId"
+      FROM "Loan" l
+      JOIN "Item" i ON i."id" = l."itemId"
+      WHERE l."id" = ${input.loanId}
+        AND i."communityId" = ${input.communityId}
+        AND (l."borrowerId" = ${userId} OR l."lenderId" = ${userId})
+      FOR UPDATE OF l
+    `),
+  );
+  return rows[0] ?? null;
+}
+
+/** Share-locks one user's membership in the community. */
+async function lockMembership(tx: Tx, userId: string, communityId: string): Promise<boolean> {
+  const rows = idRowsSchema.parse(
+    await tx.$queryRaw(Prisma.sql`
+      SELECT m."id"
+      FROM "Membership" m
+      WHERE m."userId" = ${userId}
+        AND m."communityId" = ${communityId}
+      FOR SHARE
+    `),
+  );
+  return rows.length > 0;
+}
+
+/**
+ * Applies a pickup, return or cancel by `user` (from the session) to a loan in
+ * `communityId` (AC1).
+ *
+ * - "not_found" (nothing written) unless `user` is the loan's lender or
+ *   borrower, the loan's item is in `communityId`, and `user` is still a
+ *   member there.
+ * - "not_allowed" (nothing written) when the lifecycle refuses the action from
+ *   the loan's current state or by this participant.
+ * The actor comes from the stored loan, never from input. Pickup records
+ * `pickedUpAt` and return records `returnedAt`, both as `now`.
+ */
 export async function transitionLoan(
   user: AuthenticatedUser,
   input: { communityId: string; loanId: string; action: LoanTransitionAction },
   now: Date = new Date(),
   getClient: () => LoanDb = getDb,
 ): Promise<TransitionLoanResult> {
-  void user;
-  void input;
-  void now;
-  void getClient;
-  throw new Error("not implemented");
+  return getClient().$transaction(async (tx): Promise<TransitionLoanResult> => {
+    const loan = await lockParticipantLoan(tx, user.id, input);
+    if (!loan) {
+      return "not_found";
+    }
+    if (!(await lockMembership(tx, user.id, input.communityId))) {
+      return "not_found";
+    }
+
+    const decision = decideLoanTransition({
+      from: STATE_OF_STATUS[loan.status],
+      action: input.action,
+      actor: loan.lenderId === user.id ? "lender" : "borrower",
+    });
+    const nextStatus = decision.ok ? STATUS_OF_STATE[decision.to] : undefined;
+    if (!nextStatus) {
+      return "not_allowed";
+    }
+
+    const { count } = await tx.loan.updateMany({
+      where: { id: loan.id, status: loan.status },
+      data: {
+        status: nextStatus,
+        ...(nextStatus === LoanStatus.PICKED_UP ? { pickedUpAt: now } : {}),
+        ...(nextStatus === LoanStatus.RETURNED ? { returnedAt: now } : {}),
+      },
+    });
+    return count === 1 ? "ok" : "not_allowed";
+  });
 }
 
+/**
+ * The session user's loans in `communityId`, as lender or borrower, newest
+ * start date first (AC1, AC3).
+ *
+ * Scoped in the query: only loans `user` takes part in, whose item is in
+ * `communityId`, while `user` is a member of that community. The other
+ * participant appears by display name only. `overdue` is computed for `now`,
+ * the same for both sides.
+ */
 export async function listMyLoans(
   user: AuthenticatedUser,
   communityId: string,
   now: Date,
   getClient: () => LoanDb = getDb,
 ): Promise<MyLoan[]> {
-  void user;
-  void communityId;
-  void now;
-  void getClient;
-  throw new Error("not implemented");
+  const rows = await getClient().loan.findMany({
+    where: {
+      OR: [{ borrowerId: user.id }, { lenderId: user.id }],
+      item: { communityId, community: { memberships: { some: { userId: user.id } } } },
+    },
+    orderBy: [{ startDate: "desc" }, { id: "asc" }],
+    select: {
+      id: true,
+      status: true,
+      lenderId: true,
+      startDate: true,
+      endDate: true,
+      item: { select: { id: true, title: true } },
+      lender: { select: { name: true } },
+      borrower: { select: { name: true } },
+    },
+  });
+
+  return rows.map((row) => {
+    const role: LoanActor = row.lenderId === user.id ? "lender" : "borrower";
+    const state = STATE_OF_STATUS[row.status];
+    return {
+      id: row.id,
+      role,
+      state,
+      item: { id: row.item.id, title: row.item.title },
+      otherPartyName: role === "lender" ? row.borrower.name : row.lender.name,
+      startDate: row.startDate,
+      endDate: row.endDate,
+      overdue: isOverdue({ state, endDate: row.endDate }, now),
+    };
+  });
 }
