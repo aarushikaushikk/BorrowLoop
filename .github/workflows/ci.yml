@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   checks:
-    name: Lint, type-check, unit tests, and build
+    name: Lint, format, type-check, unit tests, and build
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -41,6 +41,19 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # Prettier checks only the files this PR adds or changes, so open PRs
+      # don't conflict with a repository-wide reformat. `npm run format:check`
+      # checks everything; switch to it after the baseline commit
+      # (docs/testing.md §9).
+      - name: Formatting (Prettier, changed files)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          git diff --name-only --diff-filter=ACMR -z "$BASE_SHA" HEAD \
+            | xargs -0 -r npx prettier --check --ignore-unknown
+
       # LayoutProps/PageProps and next-env.d.ts are generated (and gitignored),
       # so a fresh checkout needs them before tsc can run.
       - name: Generate Next.js types
@@ -60,3 +73,57 @@ jobs:
         run: npm run build
         env:
           NEXT_TELEMETRY_DISABLED: 1
+
+  dependency-audit:
+    name: Dependency audit (npm audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      # Reads package-lock.json; no install needed. No --audit-level flag, so
+      # any advisory of any severity fails the job. Fix it or record a decision;
+      # never lower the threshold (docs/security.md §15).
+      - name: npm audit
+        run: npm audit
+
+  secret-scan:
+    name: Secret scan (Gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      # Full history, so every commit reachable from this PR is scanned.
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Pinned release, verified against a SHA-256 recorded here rather than a
+      # checksum downloaded from the same place.
+      - name: Install Gitleaks
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+
+      # --redact keeps secret values out of the log. --log-opts=HEAD limits the
+      # scan to this commit's history (for a PR: main plus the PR's commits),
+      # not every branch in the clone.
+      - name: Scan Git history
+        run: '"$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts=HEAD .'

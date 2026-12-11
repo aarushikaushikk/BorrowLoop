@@ -1,0 +1,16 @@
+# Prettier also skips everything in .gitignore (node_modules, .next, coverage,
+# src/generated, .env*, pr-reviews, ...).
+
+# Lockfile: written by npm.
+package-lock.json
+
+# Markdown is hand-formatted (aligned tables, line breaks). Reformatting it
+# would rewrite most of docs/ without changing any meaning.
+*.md
+
+# Prisma migrations are generated SQL and must not be edited after they run.
+prisma/migrations/
+
+# Evidence logs and screenshots: recorded output, kept exactly as captured.
+logs/
+docs/mcp/screenshots/
