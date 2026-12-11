@@ -23,6 +23,22 @@ describe("isPublicPath", () => {
   });
 });
 
+// US-6 AC2 (#12): Vercel Cron has no session cookie. The reminder route
+// authenticates itself with CRON_SECRET, so only that exact path skips the
+// sign-in redirect.
+describe("isPublicPath: the reminder cron route", () => {
+  it("treats /api/cron/loan-reminders as public", () => {
+    expect(isPublicPath("/api/cron/loan-reminders")).toBe(true);
+  });
+
+  it.each(["/api/cron", "/api/cron/", "/api/cron/other", "/api/cron/loan-reminders/x", "/api/cron/loan-reminders-x"])(
+    "keeps %s protected",
+    (pathname) => {
+      expect(isPublicPath(pathname)).toBe(false);
+    },
+  );
+});
+
 describe("hasSessionCookie", () => {
   it.each([
     [["authjs.session-token"]],

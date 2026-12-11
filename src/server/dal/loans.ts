@@ -165,6 +165,38 @@ export async function transitionLoan(
   });
 }
 
+/** One of the session user's own pending requests on "My loans". */
+export type MyPendingRequest = {
+  id: string;
+  item: { id: string; title: string };
+  startDate: Date;
+  endDate: Date;
+};
+
+/** The borrower cancels their own pending request (AC1: Requested → Cancelled). RED stub. */
+export async function cancelLoanRequest(
+  user: AuthenticatedUser,
+  input: { communityId: string; requestId: string },
+  getClient: () => Pick<PrismaClient, "$transaction"> = getDb,
+): Promise<TransitionLoanResult> {
+  void user;
+  void input;
+  void getClient;
+  throw new Error("not implemented");
+}
+
+/** The session user's pending requests in `communityId`, as the borrower. RED stub. */
+export async function listMyPendingRequests(
+  user: AuthenticatedUser,
+  communityId: string,
+  getClient: () => Pick<PrismaClient, "borrowRequest"> = getDb,
+): Promise<MyPendingRequest[]> {
+  void user;
+  void communityId;
+  void getClient;
+  throw new Error("not implemented");
+}
+
 /**
  * The session user's loans in `communityId`, as lender or borrower, newest
  * start date first (AC1, AC3).

@@ -32,6 +32,12 @@ export type NotificationView = NotificationBase &
         kind: "listing_rejected";
         listing: { id: string; title: string; reason: ReviewReasonCode | null; note: string | null };
       }
+    | {
+        /** For a borrower: their picked-up loan is due back tomorrow (US-6 AC2). */
+        kind: "loan_due_tomorrow";
+        listing: { id: string; title: string };
+        loan: { id: string; endDate: Date };
+      }
   );
 
 /** How many notifications the page shows at most. */
@@ -115,6 +121,9 @@ export async function listNotifications(
             },
           },
         ];
+      case NotificationType.LOAN_DUE_TOMORROW:
+        // RED stub: the reminder view arrives in the GREEN step.
+        return [];
     }
   });
 }

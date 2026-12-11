@@ -7,7 +7,13 @@ vi.mock("server-only", () => ({}));
 
 import { getItemBookingView } from "@/server/dal/loan-request-views";
 import { approveLoanRequest, createLoanRequest } from "@/server/dal/loan-requests";
-import { listMyLoans, transitionLoan, type LoanTransitionAction } from "@/server/dal/loans";
+import {
+  cancelLoanRequest,
+  listMyLoans,
+  listMyPendingRequests,
+  transitionLoan,
+  type LoanTransitionAction,
+} from "@/server/dal/loans";
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 
@@ -367,6 +373,156 @@ describe.skipIf(!testDatabaseUrl)("loans after approval (test database)", () => 
 
       expect((await listMyLoans(lena, alpha.id, NOW, getClient))[0]?.overdue).toBe(overdue);
       expect((await listMyLoans(bob, alpha.id, NOW, getClient))[0]?.overdue).toBe(overdue);
+    });
+  });
+
+  // ---------- AC1: the borrower cancels a pending request (Requested → Cancelled) ----------
+
+  describe("cancelLoanRequest", () => {
+    function pendingRequest(borrower: Ref = bob, start = "2030-06-10", end = "2030-06-12", item: Ref = drill) {
+      return db.borrowRequest.create({
+        data: { itemId: item.id, borrowerId: borrower.id, startDate: d(start), endDate: d(end) },
+        select: { id: true },
+      });
+    }
+
+    async function requestRow(id: string) {
+      return db.borrowRequest.findUniqueOrThrow({ where: { id }, select: { status: true, updatedAt: true } });
+    }
+
+    function cancel(user: Ref, request: Ref, communityId: string = alpha.id) {
+      return cancelLoanRequest(user, { communityId, requestId: request.id }, getClient);
+    }
+
+    it("lets the borrower cancel their own pending request, creating no loan", async () => {
+      const request = await pendingRequest();
+
+      expect(await cancel(bob, request)).toBe("ok");
+
+      expect((await requestRow(request.id)).status).toBe("CANCELLED");
+      expect(await db.loan.count({ where: { requestId: request.id } })).toBe(0);
+    });
+
+    it("leaves the request unchanged when the lender tries to cancel it (not_allowed)", async () => {
+      const request = await pendingRequest();
+      const before = await requestRow(request.id);
+
+      expect(await cancel(lena, request)).toBe("not_allowed");
+
+      expect(await requestRow(request.id)).toEqual(before);
+    });
+
+    it.each<[string, "APPROVED" | "DECLINED" | "CANCELLED"]>([
+      ["an approved request (cancel the loan instead)", "APPROVED"],
+      ["a declined request", "DECLINED"],
+      ["an already cancelled request", "CANCELLED"],
+    ])("refuses to cancel %s as not_allowed", async (_label, status) => {
+      const request = await db.borrowRequest.create({
+        data: { itemId: drill.id, borrowerId: bob.id, startDate: d("2030-06-10"), endDate: d("2030-06-12"), status },
+        select: { id: true },
+      });
+      const before = await requestRow(request.id);
+
+      expect(await cancel(bob, request)).toBe("not_allowed");
+
+      expect(await requestRow(request.id)).toEqual(before);
+    });
+
+    it.each<[string, () => { user: Ref; communityId: string }]>([
+      ["another member of the community", () => ({ user: cara, communityId: alpha.id })],
+      ["a community admin", () => ({ user: dave, communityId: alpha.id })],
+      ["a member of another community", () => ({ user: eve, communityId: beta.id })],
+      ["the borrower naming a different community", () => ({ user: bob, communityId: beta.id })],
+    ])("returns not_found for %s and changes nothing", async (_label, scenario) => {
+      const request = await pendingRequest();
+      const before = await requestRow(request.id);
+      const { user, communityId } = scenario();
+
+      expect(await cancel(user, request, communityId)).toBe("not_found");
+
+      expect(await requestRow(request.id)).toEqual(before);
+    });
+
+    it("returns not_found once the borrower has left the community", async () => {
+      const request = await pendingRequest();
+      await db.membership.delete({ where: { userId_communityId: { userId: bob.id, communityId: alpha.id } } });
+
+      expect(await cancel(bob, request)).toBe("not_found");
+      expect((await requestRow(request.id)).status).toBe("PENDING");
+    });
+
+    it("can't be approved after it was cancelled", async () => {
+      const request = await pendingRequest();
+      await cancel(bob, request);
+
+      expect(await approveLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, getClient)).toBe(
+        "not_found",
+      );
+      expect(await db.loan.count({ where: { requestId: request.id } })).toBe(0);
+    });
+
+    it("lets exactly one of a racing cancel and approve win", async () => {
+      const request = await pendingRequest();
+
+      const [cancelled, approved] = await Promise.all([
+        cancel(bob, request),
+        approveLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, getClient),
+      ]);
+
+      const status = (await requestRow(request.id)).status;
+      const loans = await db.loan.count({ where: { requestId: request.id } });
+      if (cancelled === "ok") {
+        expect(approved).toBe("not_found");
+        expect([status, loans]).toEqual(["CANCELLED", 0]);
+      } else {
+        expect([cancelled, approved]).toEqual(["not_allowed", "approved"]);
+        expect([status, loans]).toEqual(["APPROVED", 1]);
+      }
+    });
+  });
+
+  describe("listMyPendingRequests", () => {
+    it("shows the borrower their own pending requests in this community, soonest first", async () => {
+      const later = await db.borrowRequest.create({
+        data: { itemId: drill.id, borrowerId: bob.id, startDate: d("2030-07-01"), endDate: d("2030-07-02") },
+        select: { id: true },
+      });
+      const sooner = await db.borrowRequest.create({
+        data: { itemId: drill.id, borrowerId: bob.id, startDate: d("2030-06-10"), endDate: d("2030-06-12") },
+        select: { id: true },
+      });
+
+      expect(await listMyPendingRequests(bob, alpha.id, getClient)).toEqual([
+        { id: sooner.id, item: { id: drill.id, title: "Drill" }, startDate: d("2030-06-10"), endDate: d("2030-06-12") },
+        { id: later.id, item: { id: drill.id, title: "Drill" }, startDate: d("2030-07-01"), endDate: d("2030-07-02") },
+      ]);
+    });
+
+    it("leaves out requests that aren't pending, other people's, and other communities'", async () => {
+      for (const status of ["APPROVED", "DECLINED", "CANCELLED"] as const) {
+        await db.borrowRequest.create({
+          data: { itemId: drill.id, borrowerId: bob.id, startDate: d("2030-06-10"), endDate: d("2030-06-12"), status },
+        });
+      }
+      await db.borrowRequest.create({
+        data: { itemId: drill.id, borrowerId: cara.id, startDate: d("2030-06-10"), endDate: d("2030-06-12") },
+      });
+      await db.borrowRequest.create({
+        data: { itemId: ladder.id, borrowerId: lena.id, startDate: d("2030-06-10"), endDate: d("2030-06-12") },
+      });
+
+      expect(await listMyPendingRequests(bob, alpha.id, getClient)).toEqual([]);
+      expect(await listMyPendingRequests(lena, alpha.id, getClient)).toEqual([]);
+      expect(await listMyPendingRequests(lena, beta.id, getClient)).toHaveLength(1);
+    });
+
+    it("shows nothing once the borrower has left the community", async () => {
+      await db.borrowRequest.create({
+        data: { itemId: drill.id, borrowerId: bob.id, startDate: d("2030-06-10"), endDate: d("2030-06-12") },
+      });
+      await db.membership.delete({ where: { userId_communityId: { userId: bob.id, communityId: alpha.id } } });
+
+      expect(await listMyPendingRequests(bob, alpha.id, getClient)).toEqual([]);
     });
   });
 });

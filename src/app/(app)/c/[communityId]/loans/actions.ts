@@ -79,6 +79,12 @@ export async function confirmReturnAction(_previousState: LoanActionState, formD
   return runLoanAction("confirmReturn", formData);
 }
 
+/** The borrower cancels their own pending request. RED stub. */
+export async function cancelRequestAction(_previousState: LoanActionState, formData: FormData): Promise<LoanActionState> {
+  void formData;
+  throw new Error("not implemented");
+}
+
 /** The borrower cancels an approved loan, freeing its dates. */
 export async function cancelLoanAction(_previousState: LoanActionState, formData: FormData): Promise<LoanActionState> {
   return runLoanAction("cancel", formData);
