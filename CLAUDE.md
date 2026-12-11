@@ -130,7 +130,7 @@ Use red-green-refactor **TDD** for designated features:
 
 ## Security
 
-Follow OWASP Top 10 principles. In particular:
+Follow the **OWASP Top 10:2025**. The full mapping is in `docs/security.md` §2, and the CI security gates are in §15. In particular:
 
 - **Broken access control is the top risk.** A user must never be able to read or modify another user's loans or messages, or data from a community they don't belong to. Verify ownership and membership on the server for every operation.
 - Validate uploaded files server-side, including MIME type and size limits, before they're sent to Cloudinary.
@@ -138,6 +138,25 @@ Follow OWASP Top 10 principles. In particular:
 - **Never read or modify `.env*` files** unless the human explicitly authorizes a specific, safe operation. They are gitignored.
 - Avoid raw SQL. Use Prisma's query API. If raw SQL is ever unavoidable, use parameterized `Prisma.sql` tagged templates and never `$queryRawUnsafe`.
 - Get **explicit human approval** before database migrations, data deletion, or any other destructive operation.
+
+### OWASP Top 10:2025 rules for BorrowLoop
+
+| Category | What it means here |
+| --- | --- |
+| A01 Broken Access Control | Guards and community scoping in every query. Not found for other communities, 403 for non-admin members. SSRF is part of A01: never fetch user-supplied URLs on the server |
+| A02 Security Misconfiguration | No `NEXT_PUBLIC_` secrets. `next.config.ts` changes need human approval. Workflows get least-privilege `permissions` |
+| A03 Software Supply Chain Failures | No new dependency or GitHub Action without human approval. Never lower `npm audit` thresholds, force upgrades or downgrade packages to make a gate pass: report the finding |
+| A04 Cryptographic Failures | Auth.js session cookies over HTTPS. Secrets server-only |
+| A05 Injection | Prisma query API and Zod at every boundary. User content rendered as plain text |
+| A06 Insecure Design | State changes (loans, listing review) go through server-side rules and conditional updates. Clients never set `status` |
+| A07 Authentication Failures | Every page, Server Action and route handler authenticates on the server. `proxy.ts` is never the only check |
+| A08 Software or Data Integrity Failures | Validate third-party responses. CI never exposes secrets to fork PRs (no `pull_request_target`) |
+| A09 Security Logging and Alerting Failures | Record who made each moderation or review decision and when. No secrets, emails, messages or locations in logs |
+| A10 Mishandling of Exceptional Conditions | Fail closed: an error in a guard, parse, upload check or notifier denies or rolls back. Return user-safe messages |
+
+### Definition of Done (security)
+
+A PR isn't done until it meets the security acceptance criteria in `docs/testing.md` §10 and its description completes `.github/pull_request_template.md`, including the `docs/security.md` §14 checklist, a C.L.E.A.R. review from a separate session (`/review-pr`), and the AI disclosure.
 
 ## Git and collaboration rules
 

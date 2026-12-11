@@ -120,28 +120,29 @@ Claude Code never runs a Git command that changes the index, history, refs, bran
 
 ## 8. Commands
 
-**Available now:**
-
 | Command | Purpose |
 | --- | --- |
 | `npm run lint` | ESLint |
-| `npx tsc --noEmit` | Type check |
+| `npx tsc --noEmit` | Type check (run `npx next typegen` first on a fresh checkout) |
 | `npm run build` | Production build (also type-checks) |
+| `npm test` | Vitest "unit" project (`src/**`). Never touches a database |
+| `npm run test:db` | Vitest "db" project (`prisma/**` and listed `src/` suites) against the test database. Human-run |
+| `npm run test:coverage` | Both projects, with coverage |
 
-**Planned (don't exist yet; names to be confirmed when tooling is added):** `npm test` (Vitest), `npm run test:coverage`, `npm run test:e2e` (Playwright).
+**Planned:** `npm run test:e2e` (Playwright, #27 and #28).
 
-## 9. Planned CI (GitHub Actions)
+## 9. CI (GitHub Actions)
 
-> **Not implemented.** There's no `.github/workflows/` directory. This is the intended design. **Owner: Pranav** (CI/CD, Sprint 1). The specific job steps below are proposed.
+> **Owner: Pranav** (#27). Updated 2026-12-11. Security gates are listed in `docs/security.md` §15.
 
-On every pull request to `main` (and on pushes to `main`):
+On every pull request to `main` and every push to `main`:
 
-1. `npm ci`
-2. `npm run lint`
-3. `npx tsc --noEmit`
-4. Unit and integration tests with coverage, **failing below 70%**, against a PostgreSQL **service container** with migrations applied
-5. `npm run build`
-6. Playwright E2E against the built app (⚠ depends on the D14 auth strategy)
+| Workflow | Steps | Status |
+| --- | --- | --- |
+| `ci.yml` | `npm ci` → lint → `next typegen` → `tsc --noEmit` → `npm test` (unit) → build | Added (#27) |
+| `codeql.yml` | CodeQL `javascript-typescript`, `security-extended` queries (also weekly) | Added (#27) |
+| Planned (#27) | Integration tests against a PostgreSQL service container, `npm audit`, Gitleaks, Prettier check, AI PR review, Playwright E2E, preview and production deploys | — |
+| Planned (#28) | Coverage **failing below 70%**, the full E2E flow (⚠ depends on the D14 auth strategy) | — |
 
 CI rules:
 - No real Cloudinary calls. The SDK is mocked, and no production secrets are configured for test jobs.
@@ -156,3 +157,13 @@ CI rules:
 - [ ] Cloudinary is mocked. No real API calls in tests
 - [ ] Coverage stays at or above 70% once tooling exists
 - [ ] Lint, type check, and build pass, with **actual output reported**
+
+### Security acceptance criteria (every PR)
+
+- [ ] The `docs/security.md` §14 checklist in the PR description is complete, with every unchecked item marked N/A and a reason
+- [ ] Every new Server Action, route handler and protected page has tests for the unauthenticated, cross-user and cross-community cases (and non-admin 403 where relevant)
+- [ ] Failure paths fail closed: tests show a failed guard, validation or dependency denies or rolls back (OWASP A10:2025)
+- [ ] CI is green, including CodeQL, with no new high or critical alert. No gate was weakened, skipped or given a lowered threshold to pass
+- [ ] No secrets, `.env*` files or PII in the diff, fixtures, logs or screenshots
+- [ ] New dependencies, GitHub Actions, migrations and `next.config.ts` changes were approved by a human, with their security impact noted
+- [ ] A separate session or human reviewed the PR using C.L.E.A.R. (`/review-pr`), and the PR has an AI disclosure
