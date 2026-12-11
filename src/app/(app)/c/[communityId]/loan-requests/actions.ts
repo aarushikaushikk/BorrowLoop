@@ -7,7 +7,7 @@ import { itemIdSchema } from "@/lib/validation/availability";
 import { parseLoanRequestDates, parseReviewLoanRequest, type LoanRequestField } from "@/lib/validation/loan-request";
 import { getCommunityAccess } from "@/server/auth/community-access";
 import { approveLoanRequest, createLoanRequest, declineLoanRequest } from "@/server/dal/loan-requests";
-import { incompleteNoopLoanRequestNotifier } from "@/server/notifications/loan-request-notifier";
+import { prismaLoanRequestNotifier } from "@/server/notifications/loan-request-notifier";
 
 /** The result shown by a pending request's "Approve" button. */
 export type ApproveLoanRequestState =
@@ -169,13 +169,12 @@ export async function approveLoanRequestAction(
 
 /**
  * Declines a pending request on the signed-in lender's own item (US-5 AC3:
- * no loan is created, so the dates stay open).
+ * the borrower is notified, and no loan is created, so the dates stay open).
  *
- * The notifier is chosen here on the server, never from the form. Today that
- * is `incompleteNoopLoanRequestNotifier`, which delivers nothing: borrower
- * notification (AC3) is NOT implemented until the notification design
- * decision (D16) and its schema change land. Failures, including a notifier
- * error that rolls the decline back, get one generic message. `refresh()`
+ * The notifier is chosen here on the server, never from the form: the in-app
+ * `prismaLoanRequestNotifier` stores the borrower's notification in the same
+ * transaction (AC3, D16). Failures, including a notifier error that rolls the
+ * decline back, get one generic message. `refresh()`
  * runs once, only after a successful decline.
  */
 export async function declineLoanRequestAction(
@@ -189,7 +188,7 @@ export async function declineLoanRequestAction(
 
   let result: Awaited<ReturnType<typeof declineLoanRequest>>;
   try {
-    result = await declineLoanRequest(authorized.user, authorized.input, incompleteNoopLoanRequestNotifier);
+    result = await declineLoanRequest(authorized.user, authorized.input, prismaLoanRequestNotifier);
   } catch {
     return { status: "error", message: DECLINE_FAILED_MESSAGE };
   }

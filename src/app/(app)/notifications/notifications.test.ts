@@ -69,6 +69,23 @@ function submitted(listing: Partial<{ lenderName: string | null; awaitingReview:
   } as NotificationView;
 }
 
+function declined(listing: Partial<{ title: string }> = {}, request: Partial<{ startDate: Date; endDate: Date }> = {}): NotificationView {
+  return {
+    id: "notification-declined",
+    kind: "loan_request_declined",
+    createdAt: NEWEST,
+    read: false,
+    community: COMMUNITY,
+    listing: { id: "clx0item00000004", title: "Ladder", ...listing },
+    request: {
+      id: "clx0request000001",
+      startDate: new Date("2030-06-10T00:00:00.000Z"),
+      endDate: new Date("2030-06-12T00:00:00.000Z"),
+      ...request,
+    },
+  } as NotificationView;
+}
+
 /** Renders the page content to markup. */
 function render() {
   return NotificationsContent().then(renderToStaticMarkup);
@@ -235,5 +252,45 @@ describe("NotificationsContent read state", () => {
     const html = await render();
 
     expect(html).not.toContain("data-mark-read-up-to");
+  });
+});
+
+// US-5 AC3 (#11): the borrower sees that the lender declined their request.
+describe("NotificationsContent for a borrower", () => {
+  it("says which request was declined, with the item, community and dates, linking to the item", async () => {
+    listNotificationsMock.mockResolvedValue([declined()]);
+
+    const [item = ""] = listItems(await render());
+
+    expect(text(item)).toContain("Your request to borrow Ladder in Dorm A for Jun 10 – Jun 12, 2030 was declined.");
+    expect(item).toContain(`href="/c/${COMMUNITY.id}/items/clx0item00000004"`);
+  });
+
+  it("shows a one-day request as a single date", async () => {
+    const day = new Date("2030-06-10T00:00:00.000Z");
+    listNotificationsMock.mockResolvedValue([declined({}, { startDate: day, endDate: day })]);
+
+    const [item = ""] = listItems(await render());
+
+    expect(text(item)).toContain("for Jun 10, 2030 was declined.");
+  });
+
+  it("renders the title as plain text, never HTML", async () => {
+    listNotificationsMock.mockResolvedValue([declined({ title: "<script>alert(1)</script>" })]);
+
+    const html = await render();
+
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("&lt;script&gt;");
+  });
+
+  it("lists a decline alongside listing notices, in the order given", async () => {
+    listNotificationsMock.mockResolvedValue([declined(), approved({ createdAt: OLDER })]);
+
+    const items = listItems(await render());
+
+    expect(items).toHaveLength(2);
+    expect(text(items[0] ?? "")).toContain("was declined.");
+    expect(text(items[1] ?? "")).toContain("was approved and is now live.");
   });
 });

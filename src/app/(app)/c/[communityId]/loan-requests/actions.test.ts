@@ -8,7 +8,6 @@ import {
 import type { CommunityAccessResult } from "@/server/auth/guards";
 import type { ApproveLoanRequestResult, DeclineLoanRequestResult } from "@/server/dal/loan-requests";
 import {
-  incompleteNoopLoanRequestNotifier,
   prismaLoanRequestNotifier,
   type LoanRequestNotifier,
 } from "@/server/notifications/loan-request-notifier";
@@ -215,7 +214,6 @@ describe("declineLoanRequestAction only", () => {
     expect(declineMock).toHaveBeenCalledTimes(1);
     // AC3: the in-app notifier that writes the borrower's Notification row.
     expect(declineMock.mock.calls[0][2]).toBe(prismaLoanRequestNotifier);
-    expect(declineMock.mock.calls[0][2]).not.toBe(incompleteNoopLoanRequestNotifier);
   });
 
   it("returns the generic error and doesn't refresh when the notifier fails and the decline rolls back", async () => {
