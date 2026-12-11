@@ -123,6 +123,8 @@ Claude Code never runs a Git command that changes the index, history, refs, bran
 | Command | Purpose |
 | --- | --- |
 | `npm run lint` | ESLint |
+| `npm run format` / `npm run format:check` | Prettier write / check (config `.prettierrc.json`; Markdown, migrations and logs are ignored) |
+| `npm audit` | Dependency advisories. CI fails on any severity |
 | `npx tsc --noEmit` | Type check (run `npx next typegen` first on a fresh checkout) |
 | `npm run build` | Production build (also type-checks) |
 | `npm test` | Vitest "unit" project (`src/**`). Never touches a database |
@@ -139,10 +141,13 @@ On every pull request to `main` and every push to `main`:
 
 | Workflow | Steps | Status |
 | --- | --- | --- |
-| `ci.yml` | `npm ci` → lint → `next typegen` → `tsc --noEmit` → `npm test` (unit) → build | Added (#27) |
+| `ci.yml` job `checks` | `npm ci` → lint → Prettier on the PR's changed files → `next typegen` → `tsc --noEmit` → `npm test` (unit) → build | Added (#27) |
+| `ci.yml` jobs `dependency-audit`, `secret-scan` | `npm audit`; Gitleaks over the full history (redacted) | Added (#27) |
 | `codeql.yml` | CodeQL `javascript-typescript`, `security-extended` queries (also weekly) | Added (#27) |
-| Planned (#27) | Integration tests against a PostgreSQL service container, `npm audit`, Gitleaks, Prettier check, AI PR review, Playwright E2E, preview and production deploys | — |
+| Planned (#27) | Integration tests against a PostgreSQL service container, AI PR review, Playwright E2E, preview and production deploys | — |
 | Planned (#28) | Coverage **failing below 70%**, the full E2E flow (⚠ depends on the D14 auth strategy) | — |
+
+**Prettier baseline (pending).** About 69 existing files under `src/` and `prisma/` don't match Prettier yet. Reformatting them now would conflict with open PRs #63, #65 and #66, so CI checks only the files a PR changes. Once those PRs merge: run `npm run format` in one commit with no other changes, then replace the CI step with `npm run format:check`.
 
 CI rules:
 - No real Cloudinary calls. The SDK is mocked, and no production secrets are configured for test jobs.

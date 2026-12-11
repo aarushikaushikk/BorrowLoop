@@ -150,6 +150,7 @@ Mapped to the [OWASP Top 10:2025](https://owasp.org/Top10/2025/) (updated 2026-1
 - Install dependencies only when a human asks. Prefer well-maintained packages, and review `npm audit` output when dependencies change.
 - Changes to `next.config.ts` (for example, `authInterrupts` or `serverActions.bodySizeLimit`) need human approval and a note on their security impact.
 - **`images.remotePatterns` (approved by Aarushi 2026-12-06, US-2):** `next/image` may load only `https://res.cloudinary.com/<CLOUDINARY_CLOUD_NAME>/image/upload/**`, with port and query string pinned to empty. Photo URLs come from `ItemPhoto.url`, written by our upload code and never typed by users, so this doesn't open server-side fetching of arbitrary URLs (SSRF). Without the cloud name set, no remote pattern is added. `images.maximumRedirects: 0`, because Next doesn't re-check a redirect's target against the patterns.
+- **`overrides` in `package.json` (#27, 2026-12-11):** `"@prisma/config": { "effect": "3.22.6" }`. Prisma 7.10.1, the newest 7.x, pins `effect@3.20.0`, which has a high-severity ReDoS advisory ([GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw), fixed after 3.22.0). 3.22.6 is a compatible minor release on the same major version; `prisma generate` and `prisma validate` still pass. Remove the override once a Prisma release depends on a fixed `effect`. Any new override needs the same note.
 - Consider security headers and a Content Security Policy (`node_modules/next/dist/docs/01-app/02-guides/content-security-policy.md`). ⚠ Needs team decision.
 
 ---
@@ -196,10 +197,23 @@ Issue #27. A gate is a check on every pull request to `main` that fails the PR.
 
 | Gate | Where | Status |
 | --- | --- | --- |
-| Lint, type check, unit tests, build | `.github/workflows/ci.yml` | Added (#27) |
-| CodeQL static analysis (`javascript-typescript`, `security-extended` queries) | `.github/workflows/codeql.yml`; alerts in the Security tab | Added (#27) |
-| `npm audit` | `ci.yml` | Planned (#27). Fails today (1 critical, 3 high via `prisma` 7.10.1's dependencies). The threshold is not lowered and Prisma is not downgraded to make it pass |
-| Gitleaks secret scan (pre-commit hook and CI) | — | Planned (#27) |
+| Lint, Prettier (changed files), type check, unit tests, build | `ci.yml` job `checks` | Added (#27) |
+| CodeQL static analysis (`javascript-typescript`, `security-extended` queries) | `codeql.yml`; alerts in the Security tab | Added (#27) |
+| `npm audit`, any severity fails | `ci.yml` job `dependency-audit` | Added (#27). 0 advisories on 2026-12-11 after `npm audit fix` (no `--force`) and the `effect` override (§13) |
+| Gitleaks secret scan of the full Git history, redacted | `ci.yml` job `secret-scan` (Gitleaks 8.30.1, SHA-256 pinned) | Added (#27) |
+| Gitleaks pre-commit hook on staged changes, redacted | `.githooks/pre-commit` | Added (#27). Each developer activates it (below) |
 | AI PR review (`claude-code-action`) | — | Planned (#27). Needs a repository secret |
 
 Workflow rules: `permissions` are least privilege per job, checkout uses `persist-credentials: false`, and secrets are never available to pull requests from forks.
+
+**Gate rules.** Never lower the `npm audit` level, use `npm audit fix --force`, downgrade a package, or skip a gate to make CI pass. Never commit with `--no-verify` to get past the hook. A finding is fixed, or recorded here with a decision and a date.
+
+**Activate the pre-commit hook** (once per clone; the hook blocks every commit until Gitleaks is installed):
+
+```sh
+winget install --id Gitleaks.Gitleaks -e   # Windows; macOS: brew install gitleaks. Restart the terminal.
+git config core.hooksPath .githooks
+gitleaks version                           # 8.30.1 or later
+```
+
+**Gitleaks findings.** Output is redacted; never paste a secret value into an issue, PR or log. A real secret must be rotated, not just removed. A fake test value should be obviously fake (low entropy) or carry an inline `gitleaks:allow` comment, explained in the PR.

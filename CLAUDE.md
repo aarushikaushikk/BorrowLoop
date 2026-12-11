@@ -66,6 +66,9 @@ Ownership for Sprint 2, Sprint 3, and the Borrow Match agent is **undecided**. D
 - `npm run build`: production build (also runs the type check)
 - `npm run start`: serve the production build
 - `npm run lint`: ESLint 9 flat config (`eslint-config-next` core-web-vitals + typescript)
+- `npm run format` / `npm run format:check`: Prettier (`.prettierrc.json`). CI checks only a PR's changed files until the baseline reformat (`docs/testing.md` §9)
+- `npm audit`: CI fails on any advisory. Never use `--force`, lower the level, or downgrade to pass (`docs/security.md` §15)
+- Secret scanning: Gitleaks pre-commit hook in `.githooks/`, activated per clone with `git config core.hooksPath .githooks` (`docs/security.md` §15)
 - `npx tsc --noEmit`: type-check without building
 
 - `npm test`: unit tests (`src/**`). Never touches a database.
