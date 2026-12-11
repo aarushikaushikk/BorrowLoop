@@ -53,11 +53,15 @@ enum BorrowRequestStatus {
   CANCELLED
 }
 
+/// The persisted loan lifecycle (US-6 #12). ACTIVE is the "Approved" state.
+/// OVERDUE is legacy and never written: overdue is computed from PICKED_UP
+/// and the end date (src/server/domain/loan-due-dates.ts).
 enum LoanStatus {
   ACTIVE
   RETURNED
   OVERDUE
   CANCELLED
+  PICKED_UP
 }
 
 /// What an in-app notification is about (#57, D16). Later stories add values.
@@ -251,6 +255,7 @@ model Loan {
   startDate  DateTime   @db.Date
   endDate    DateTime   @db.Date
   status     LoanStatus @default(ACTIVE)
+  pickedUpAt DateTime?
   returnedAt DateTime?
   createdAt  DateTime   @default(now())
   updatedAt  DateTime   @updatedAt
