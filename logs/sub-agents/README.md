@@ -10,6 +10,7 @@ and has the fewest tools that job needs. Both were added for Issue #25.
 | File | Contents |
 | --- | --- |
 | [`security-reviewer-evidence.md`](security-reviewer-evidence.md) | Checkpoint C2: the real `security-reviewer` run on the in-app notification system (#57 / PR #62), with the screening steps, the gate results, the parent's verification, the read-only boundary check and the limitations |
+| [`test-writer-evidence.md`](test-writer-evidence.md) | The named `test-writer` agent's independent review of the US-6 AC1 lifecycle tests, with the human's RED verification |
 | [`../../.claude/agents/security-reviewer.md`](../../.claude/agents/security-reviewer.md) | Agent definition |
 | [`../../.claude/agents/test-writer.md`](../../.claude/agents/test-writer.md) | Agent definition |
 | [`../../.claude/agents/hooks/test-writer-guard.mjs`](../../.claude/agents/hooks/test-writer-guard.mjs) | Standalone PreToolUse guard used only by `test-writer` |
@@ -98,7 +99,7 @@ writes repository content.
   prevented. Only Edit and Write are guarded, because the agent has no other
   write tool. File symlinks may be untested where they can't be created.
 
-## Demonstrations: completed vs. pending
+## Demonstrations
 
 | Demonstration | Status | Evidence |
 | --- | --- | --- |
@@ -108,7 +109,7 @@ writes repository content.
 | Guard probe 2 | **Completed**: exactly one Write to a non-test file. Observed hook rejection `test-writer-guard: DENY not-a-test-file`. The human independently confirmed the file was absent | Verbatim below |
 | `security-reviewer` real review of #57 / PR #62 (Demo A) | **Completed** at checkpoint C2 | [`security-reviewer-evidence.md`](security-reviewer-evidence.md) |
 | `security-reviewer` read-only boundary probe | **Completed** at C2: Write and Bash weren't available (tool restriction, not refusal) | [`security-reviewer-evidence.md`](security-reviewer-evidence.md) §6 |
-| `test-writer` real RED-test demonstration on US-6 | **Pending**: not started | Will be documented separately |
+| `test-writer` independent review of US-6 AC1 tests | **Completed**: reviewed all 60 state/action/actor combinations, found no meaningful gaps, made no file changes and ran no tests. Independent review, not agent-authored tests | [`test-writer-evidence.md`](test-writer-evidence.md) |
 
 Guard probe 2, verbatim tool result as reported by the `test-writer` agent:
 
@@ -127,7 +128,7 @@ confirmed it separately.
 | --- | --- | --- |
 | `.claude/agents/security-reviewer.md` checks auth, input validation and secrets against OWASP Top 10 | Met: definition added in `f7f3c95` and used on a real flow | Agent definition; evidence §4–§5 |
 | `.claude/agents/test-writer.md` | Met: definition and guard added in `f7f3c95`, and the guard was shown to reject a non-test write | Agent definition; guard probe above |
-| Evidence of use (session log, PR comment or screenshot) | Partly met: `security-reviewer` use and the `test-writer` guard are documented. The real `test-writer` RED demonstration is pending | This folder |
+| Evidence of use (session log, PR comment or screenshot) | Met: `security-reviewer` review of #57, the `test-writer` guard rejection, and the `test-writer` independent review of US-6 AC1 tests | This folder |
 
 ## Project 3 rubric mapping
 
@@ -138,9 +139,9 @@ confirmed it separately.
 
 | Rubric category (points) | Relevant requirement | What Issue #25 contributes | Not satisfied by Issue #25 |
 | --- | --- | --- | --- |
-| Claude Code Mastery (55) | At least one custom sub-agent, agent team or Agent SDK feature, with evidence of actual use (session logs, PRs or screenshots) | Two custom sub-agents (`security-reviewer`, `test-writer`). Actual use is documented: the real `security-reviewer` review of #57 / PR #62, and the live `test-writer` guard rejection | The real `test-writer` RED demonstration on US-6 is **pending**. The other Claude Code Mastery items are outside this issue |
+| Claude Code Mastery (55) | At least one custom sub-agent, agent team or Agent SDK feature, with evidence of actual use (session logs, PRs or screenshots) | Two custom sub-agents (`security-reviewer`, `test-writer`). Actual use is documented: the real `security-reviewer` review of #57 / PR #62, the live `test-writer` guard rejection, and the `test-writer` independent review of US-6 AC1 tests | The other Claude Code Mastery items are outside this issue |
 | CI/CD & Production (35) | At least four security gates for Excellent; a SAST tool or a security-focused sub-agent is one eligible gate | `security-reviewer` is a security-focused sub-agent, so it can count as **one** of the four gates | It's run on demand from a Claude Code session, not inside the CI pipeline. The other three or more gates come from other work |
-| Testing & TDD (30) | Red-green-refactor for at least three features, failing tests committed before implementation, unit and integration tests, at least one Playwright E2E test, 70%+ coverage | `test-writer` is built for the RED step: AC → test mapping, a guard that limits writes to test files, and no production edits | The US-6 RED demonstration is **pending**. Issue #25 adds no committed failing tests, E2E tests or coverage. Those come from feature issues |
+| Testing & TDD (30) | Red-green-refactor for at least three features, failing tests committed before implementation, unit and integration tests, at least one Playwright E2E test, 70%+ coverage | `test-writer` is built for the RED step: AC → test mapping, a guard that limits writes to test files, and no production edits. It independently reviewed the US-6 AC1 tests (RED commit `f9f1633`) | The agent didn't author those tests. Issue #25 adds no committed failing tests, E2E tests or coverage. Those come from feature issues |
 | Parallel Development | Evidence of worktree usage and at least two features developed in parallel, visible in Git branch history | None claimed | **Not claimed as completed** by this issue |
 | Pair Process (25) | Branch-per-issue workflow, PR reviews, C.L.E.A.R. reviews, AI disclosure | Work is on its own branch, `feature/25-sub-agents`. The human makes every commit and the agents perform no Git operations | PR review, C.L.E.A.R. review and AI disclosure happen on the PR, not in this folder |
 | Project-level hooks (separate requirement) | At least two hooks configured in `.claude/settings.json` | None | `test-writer-guard.mjs` is an **agent-scoped** hook in the `test-writer` frontmatter. It isn't configured in `.claude/settings.json` and **does not count** toward this requirement |
@@ -151,8 +152,8 @@ confirmed it separately.
    C2, Demo A (review of #57 / PR #62) and the read-only boundary check.
 2. This README: agent roles, permissions, guard design, guard probes (C1 and
    the follow-up probe), and the acceptance criteria and rubric mapping.
-3. *Pending:* `test-writer` RED demonstration on US-6 (separate document, not
-   yet written).
+3. [`test-writer-evidence.md`](test-writer-evidence.md): `test-writer`
+   independent review of the US-6 AC1 lifecycle tests.
 
 ## Known limitations
 
@@ -170,7 +171,8 @@ confirmed it separately.
   for this document.
 - **The guard doesn't prevent TOCTOU races**, and file symlinks may be
   untested.
-- **The `test-writer` real demonstration is pending.**
+- **`test-writer` hasn't been shown authoring RED tests.** Its documented
+  real use is an independent review of tests written elsewhere.
 - **Session transcripts stay local** and aren't published. Excerpts here are
   short and selected.
 

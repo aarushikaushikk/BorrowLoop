@@ -98,7 +98,6 @@ function check(raw) {
   const filePath = toolInput.file_path;
   if (typeof filePath !== "string" || filePath.length === 0) return deny("missing-file-path");
   if (filePath.length > 1024) return deny("path-too-long");
-  // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f]/.test(filePath)) return deny("control-character");
 
   // Project root: required, absolute, and resolvable.
