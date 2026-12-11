@@ -5,7 +5,9 @@ import "server-only";
 // from the Prisma enums: how they map onto BorrowRequest/Loan rows waits for a
 // schema decision with Aarushi (there is no picked-up state in the schema yet).
 //
-// RED stub: types and signatures only. The behavior arrives in the GREEN step.
+// The actor for each transition follows the PRD's *Proposed* "Who" column
+// (US-6). A lender cancelling an APPROVED loan is still a team decision and is
+// rejected for now.
 
 export type LoanState = "REQUESTED" | "APPROVED" | "PICKED_UP" | "RETURNED" | "DECLINED" | "CANCELLED";
 
@@ -26,16 +28,44 @@ export type LoanTransitionResult =
 export const TERMINAL_LOAN_STATES: readonly LoanState[] = ["RETURNED", "DECLINED", "CANCELLED"];
 
 export function isTerminalLoanState(state: LoanState): boolean {
-  void state;
-  throw new Error("not implemented");
+  return TERMINAL_LOAN_STATES.includes(state);
 }
 
-/** Decides the next state for `action` by `actor` from `from`, or why it's rejected. */
+/** The only allowed transitions: for each state, each action's target and its actor. */
+const TRANSITIONS: Readonly<Record<LoanState, Partial<Record<LoanAction, { to: LoanState; actor: LoanActor }>>>> = {
+  REQUESTED: {
+    approve: { to: "APPROVED", actor: "lender" },
+    decline: { to: "DECLINED", actor: "lender" },
+    cancel: { to: "CANCELLED", actor: "borrower" },
+  },
+  APPROVED: {
+    cancel: { to: "CANCELLED", actor: "borrower" },
+    confirmPickup: { to: "PICKED_UP", actor: "lender" },
+  },
+  PICKED_UP: {
+    confirmReturn: { to: "RETURNED", actor: "lender" },
+  },
+  RETURNED: {},
+  DECLINED: {},
+  CANCELLED: {},
+};
+
+/**
+ * Decides the next state for `action` by `actor` from `from`, or why it's
+ * rejected. The transition is checked before the actor, so an action that
+ * isn't allowed from `from` is `invalid_transition` whoever asks.
+ */
 export function decideLoanTransition(input: {
   from: LoanState;
   action: LoanAction;
   actor: LoanActor;
 }): LoanTransitionResult {
-  void input;
-  throw new Error("not implemented");
+  const transition = TRANSITIONS[input.from][input.action];
+  if (!transition) {
+    return { ok: false, error: "invalid_transition" };
+  }
+  if (transition.actor !== input.actor) {
+    return { ok: false, error: "wrong_actor" };
+  }
+  return { ok: true, to: transition.to };
 }
