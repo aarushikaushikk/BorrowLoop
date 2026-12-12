@@ -11,7 +11,8 @@ import type { SearchRange } from "@/server/domain/search/types";
 // - "<weekday>", "this/on <weekday>" (today counts), "next <weekday>" (a week later)
 // - "weekend", "this weekend" (the coming Saturday and Sunday), "next weekend"
 // - "YYYY-MM-DD"; one in the past is rejected
-// - "Dec 20" / "December 20"; one already past this year means next year's
+// - "Dec 20" / "December 20" (three-letter or full month names); one already
+//   past this year means next year's
 // - any two of these joined by "to", "until" or "-", optionally after "from"
 // The first date (or range) found is used. Every date word is dropped from
 // the terms, even an unreadable one such as "2027-02-30".
@@ -69,7 +70,26 @@ const STOP_WORDS = new Set([
 
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const;
 
-const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"] as const;
+/** Month names and their three-letter forms, to month numbers. */
+const MONTHS: ReadonlyMap<string, number> = new Map(
+  [
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+  ].flatMap((name, index) => [
+    [name, index + 1],
+    [name.slice(0, 3), index + 1],
+  ]),
+);
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -87,31 +107,6 @@ function weekdayOf(day: CalendarDate): number {
 function weekdayIndex(word: string | undefined): number {
   if (!word) return -1;
   return WEEKDAYS.findIndex((name) => name === word || name.slice(0, 3) === word);
-}
-
-/** 1–12 for a month name or its three-letter form ("sept" too), otherwise 0. */
-function monthNumber(word: string | undefined): number {
-  if (!word || word.length < 3) return 0;
-  const index = MONTHS.findIndex((month) => word.startsWith(month) && (word.length === 3 || word === fullMonth(month)));
-  return index + 1;
-}
-
-function fullMonth(short: string): string {
-  const names: Record<string, string> = {
-    jan: "january",
-    feb: "february",
-    mar: "march",
-    apr: "april",
-    may: "may",
-    jun: "june",
-    jul: "july",
-    aug: "august",
-    sep: "september",
-    oct: "october",
-    nov: "november",
-    dec: "december",
-  };
-  return names[short] ?? short;
 }
 
 /**
@@ -152,8 +147,8 @@ function readDate(tokens: readonly string[], i: number, today: CalendarDate): { 
     return { hit: word < today ? { kind: "past" } : single(word), length: 1 };
   }
 
-  const month = monthNumber(word);
-  if (month > 0 && next && /^\d{1,2}$/.test(next)) {
+  const month = word ? MONTHS.get(word) : undefined;
+  if (month && next && /^\d{1,2}$/.test(next)) {
     const year = Number(today.slice(0, 4));
     const monthDay = `${String(month).padStart(2, "0")}-${next.padStart(2, "0")}`;
     const candidate = `${year}-${monthDay}`;
@@ -165,13 +160,19 @@ function readDate(tokens: readonly string[], i: number, today: CalendarDate): { 
   return null;
 }
 
-/** Lowercase words, with punctuation removed (hyphens inside dates are kept). */
+/**
+ * Lowercase words with punctuation removed. A token that is a "YYYY-MM-DD"
+ * date once its punctuation is gone (such as "2026-12-20,") is kept whole;
+ * any other token is split at non-letters and non-digits.
+ */
 function tokenize(text: string): string[] {
   return text
     .toLowerCase()
     .split(/\s+/)
-    .map((token) => (ISO_DATE.test(token.replace(/[^\d-]/g, "")) ? token.replace(/[^\d-]/g, "") : token))
-    .flatMap((token) => (ISO_DATE.test(token) ? [token] : token.split(/[^a-z0-9]+/)))
+    .flatMap((token) => {
+      const date = token.replace(/[^\d-]/g, "");
+      return ISO_DATE.test(date) ? [date] : token.split(/[^a-z0-9]+/);
+    })
     .filter((token) => token !== "");
 }
 
