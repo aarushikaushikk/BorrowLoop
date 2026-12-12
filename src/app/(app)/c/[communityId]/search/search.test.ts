@@ -99,9 +99,11 @@ function renderFor(
   );
 }
 
+/** The visible text: tags become spaces, and React's escaped quotes read as quotes again. */
 function text(html: string): string {
   return html
     .replace(/<[^>]+>/g, " ")
+    .replace(/&quot;/g, '"')
     .replace(/\s+/g, " ")
     .trim();
 }

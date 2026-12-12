@@ -49,12 +49,20 @@ export async function CommunityListingsContent({ params }: { params: Promise<unk
             <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">{community.description}</p>
           ) : null}
         </div>
-        <Link
-          href={`/c/${community.id}/items/new`}
-          className="inline-flex h-10 shrink-0 items-center self-start rounded-full bg-emerald-700 px-5 text-sm font-medium text-white transition-colors hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
-        >
-          List an item
-        </Link>
+        <div className="flex shrink-0 gap-2 self-start">
+          <Link
+            href={`/c/${community.id}/search`}
+            className="inline-flex h-10 items-center rounded-full border border-black/15 px-5 text-sm font-medium text-zinc-800 transition-colors hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:border-white/20 dark:text-zinc-100 dark:hover:bg-zinc-800"
+          >
+            Search
+          </Link>
+          <Link
+            href={`/c/${community.id}/items/new`}
+            className="inline-flex h-10 items-center rounded-full bg-emerald-700 px-5 text-sm font-medium text-white transition-colors hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+          >
+            List an item
+          </Link>
+        </div>
       </header>
 
       <section aria-labelledby="listings-heading" className="flex flex-col gap-4">

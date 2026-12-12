@@ -1,6 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
-import type { NotificationType } from "@/generated/prisma/enums";
+import { NotificationType } from "@/generated/prisma/enums";
 
 /**
  * The transaction client a notifier writes through. Notifications are always
@@ -38,15 +38,16 @@ export interface Notifier {
   notifyMany(tx: NotificationTx, inputs: readonly NotificationInput[]): Promise<void>;
 }
 
-/** The row for one notification: only the four known fields, whatever else was passed. */
+/**
+ * The row for one notification: only the known fields for its type, whatever
+ * else was passed (a listing notice never gets an open request, and the
+ * other way round).
+ */
 function toRow(input: NotificationInput) {
-  // RED: still writes only the listing reference; OPEN_REQUEST_POSTED arrives in GREEN.
-  return {
-    userId: input.userId,
-    communityId: input.communityId,
-    type: input.type,
-    itemId: "itemId" in input ? input.itemId : undefined,
-  };
+  const base = { userId: input.userId, communityId: input.communityId, type: input.type };
+  return input.type === NotificationType.OPEN_REQUEST_POSTED
+    ? { ...base, openRequestId: input.openRequestId }
+    : { ...base, itemId: input.itemId };
 }
 
 /** The default notifier: one `Notification` row per recipient. */
