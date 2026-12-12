@@ -33,6 +33,12 @@ export type NotificationView = NotificationBase &
         listing: { id: string; title: string; reason: ReviewReasonCode | null; note: string | null };
       }
     | {
+        /** For a borrower: the lender declined this request (US-5 AC3); the dates stay open. */
+        kind: "loan_request_declined";
+        listing: { id: string; title: string };
+        request: { id: string; startDate: Date; endDate: Date };
+      }
+    | {
         /** For a borrower: their picked-up loan is due back tomorrow (US-6 AC2). */
         kind: "loan_due_tomorrow";
         listing: { id: string; title: string };
@@ -56,9 +62,11 @@ function userScope(user: AuthenticatedUser) {
  *   was removed stops seeing that community's notifications.
  * - The content is joined in from the listing: its title, the lender's name
  *   (never an email), and for a rejection the final reason and note.
+ * - A declined request shows the listing's title and the requested dates.
  * - A due-tomorrow reminder (US-6 AC2) shows the item's title and the loan's
  *   end date.
- * - A notification whose listing (or, for a reminder, loan) is gone is skipped.
+ * - A notification whose listing (or, for a decline, request; for a reminder,
+ *   loan) is gone is skipped.
  */
 export async function listNotifications(
   user: AuthenticatedUser,
@@ -85,6 +93,7 @@ export async function listNotifications(
           owner: { select: { name: true } },
         },
       },
+      borrowRequest: { select: { id: true, startDate: true, endDate: true } },
       loan: { select: { id: true, endDate: true } },
     },
   });
@@ -124,6 +133,20 @@ export async function listNotifications(
             },
           },
         ];
+      case NotificationType.LOAN_REQUEST_DECLINED: {
+        const request = row.borrowRequest;
+        if (!request) {
+          return [];
+        }
+        return [
+          {
+            ...base,
+            kind: "loan_request_declined",
+            listing: { id: item.id, title: item.title },
+            request: { id: request.id, startDate: request.startDate, endDate: request.endDate },
+          },
+        ];
+      }
       case NotificationType.LOAN_DUE_TOMORROW: {
         const { loan } = row;
         if (!loan) {

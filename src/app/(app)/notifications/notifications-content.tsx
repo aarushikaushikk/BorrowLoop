@@ -126,6 +126,19 @@ function NotificationCard({ notification, now }: { notification: NotificationVie
         </>
       ) : null}
 
+      {notification.kind === "loan_request_declined" ? (
+        <>
+          <p className="text-sm">
+            Your request to borrow <strong>{notification.listing.title}</strong> in {community.name} for{" "}
+            {formatDateRange(fromDbDate(notification.request.startDate), fromDbDate(notification.request.endDate))}{" "}
+            was declined.
+          </p>
+          <Link href={`/c/${community.id}/items/${notification.listing.id}`} className={linkClass}>
+            View the item
+          </Link>
+        </>
+      ) : null}
+
       {notification.kind === "loan_due_tomorrow" ? (
         <>
           <p className="text-sm">

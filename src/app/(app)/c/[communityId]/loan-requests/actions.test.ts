@@ -8,7 +8,7 @@ import {
 import type { CommunityAccessResult } from "@/server/auth/guards";
 import type { ApproveLoanRequestResult, DeclineLoanRequestResult } from "@/server/dal/loan-requests";
 import {
-  incompleteNoopLoanRequestNotifier,
+  prismaLoanRequestNotifier,
   type LoanRequestNotifier,
 } from "@/server/notifications/loan-request-notifier";
 
@@ -212,9 +212,8 @@ describe("declineLoanRequestAction only", () => {
     ).resolves.toEqual({ status: "declined" });
 
     expect(declineMock).toHaveBeenCalledTimes(1);
-    // The approved port's current implementation. It is INCOMPLETE and
-    // delivers nothing: AC3 notification delivery stays BLOCKED (D16).
-    expect(declineMock.mock.calls[0][2]).toBe(incompleteNoopLoanRequestNotifier);
+    // AC3: the in-app notifier that writes the borrower's Notification row.
+    expect(declineMock.mock.calls[0][2]).toBe(prismaLoanRequestNotifier);
   });
 
   it("returns the generic error and doesn't refresh when the notifier fails and the decline rolls back", async () => {
