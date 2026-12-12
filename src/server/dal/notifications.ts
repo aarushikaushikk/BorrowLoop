@@ -38,6 +38,12 @@ export type NotificationView = NotificationBase &
         listing: { id: string; title: string };
         request: { id: string; startDate: Date; endDate: Date };
       }
+    | {
+        /** For a borrower: their picked-up loan is due back tomorrow (US-6 AC2). */
+        kind: "loan_due_tomorrow";
+        listing: { id: string; title: string };
+        loan: { id: string; endDate: Date };
+      }
   );
 
 /** How many notifications the page shows at most. */
@@ -57,7 +63,10 @@ function userScope(user: AuthenticatedUser) {
  * - The content is joined in from the listing: its title, the lender's name
  *   (never an email), and for a rejection the final reason and note.
  * - A declined request shows the listing's title and the requested dates.
- * - A notification whose listing (or, for a decline, request) is gone is skipped.
+ * - A due-tomorrow reminder (US-6 AC2) shows the item's title and the loan's
+ *   end date.
+ * - A notification whose listing (or, for a decline, request; for a reminder,
+ *   loan) is gone is skipped.
  */
 export async function listNotifications(
   user: AuthenticatedUser,
@@ -85,6 +94,7 @@ export async function listNotifications(
         },
       },
       borrowRequest: { select: { id: true, startDate: true, endDate: true } },
+      loan: { select: { id: true, endDate: true } },
     },
   });
 
@@ -134,6 +144,20 @@ export async function listNotifications(
             kind: "loan_request_declined",
             listing: { id: item.id, title: item.title },
             request: { id: request.id, startDate: request.startDate, endDate: request.endDate },
+          },
+        ];
+      }
+      case NotificationType.LOAN_DUE_TOMORROW: {
+        const { loan } = row;
+        if (!loan) {
+          return [];
+        }
+        return [
+          {
+            ...base,
+            kind: "loan_due_tomorrow",
+            listing: { id: item.id, title: item.title },
+            loan: { id: loan.id, endDate: loan.endDate },
           },
         ];
       }

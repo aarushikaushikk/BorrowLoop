@@ -138,6 +138,18 @@ function NotificationCard({ notification, now }: { notification: NotificationVie
           </Link>
         </>
       ) : null}
+
+      {notification.kind === "loan_due_tomorrow" ? (
+        <>
+          <p className="text-sm">
+            Your loan of <strong>{notification.listing.title}</strong> in {community.name} is due back tomorrow,{" "}
+            {formatDateRange(fromDbDate(notification.loan.endDate), fromDbDate(notification.loan.endDate))}.
+          </p>
+          <Link href={`/c/${community.id}/loans`} className={linkClass}>
+            View My loans
+          </Link>
+        </>
+      ) : null}
     </li>
   );
 }
