@@ -18,8 +18,12 @@ const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 // and "tomorrow" is the UTC day after the run.
 
 const RUN = `us6r-${randomUUID().slice(0, 8)}`;
-/** The run time; tomorrow is 2030-06-12 (UTC). */
-const NOW = new Date("2030-06-11T08:00:00.000Z");
+/** The run time; tomorrow is 2031-03-12 (UTC). */
+// The reminder job scans every loan in the database, not just this file's, so
+// these dates must not be used by any other suite: Vitest runs files in
+// parallel, and another suite's picked-up loan due the day after NOW would be
+// reminded too (or its community deleted mid-run). Other suites use 2030.
+const NOW = new Date("2031-03-11T08:00:00.000Z");
 
 type Ref = { id: string };
 
@@ -83,7 +87,7 @@ describe.skipIf(!testDatabaseUrl)("due-tomorrow reminders (test database)", () =
   /** A loan of `drill` from lena, ending on `end`. */
   async function loanEnding(end: string, status: LoanStatus = "PICKED_UP", borrower: Ref = bob, lender: Ref = lena, item: Ref = drill) {
     const request = await db.borrowRequest.create({
-      data: { itemId: item.id, borrowerId: borrower.id, startDate: d("2030-06-09"), endDate: d(end), status: "APPROVED" },
+      data: { itemId: item.id, borrowerId: borrower.id, startDate: d("2031-03-09"), endDate: d(end), status: "APPROVED" },
       select: { id: true },
     });
     return db.loan.create({
@@ -92,7 +96,7 @@ describe.skipIf(!testDatabaseUrl)("due-tomorrow reminders (test database)", () =
         itemId: item.id,
         borrowerId: borrower.id,
         lenderId: lender.id,
-        startDate: d("2030-06-09"),
+        startDate: d("2031-03-09"),
         endDate: d(end),
         status,
       },
@@ -108,7 +112,7 @@ describe.skipIf(!testDatabaseUrl)("due-tomorrow reminders (test database)", () =
   }
 
   it("stores exactly one unread reminder for the borrower of a picked-up loan due tomorrow", async () => {
-    const loan = await loanEnding("2030-06-12");
+    const loan = await loanEnding("2031-03-12");
 
     expect(await sendDueTomorrowReminders(NOW, getClient)).toBe(1);
 
@@ -118,7 +122,7 @@ describe.skipIf(!testDatabaseUrl)("due-tomorrow reminders (test database)", () =
   });
 
   it("notifies only the borrower: not the lender or anyone else", async () => {
-    await loanEnding("2030-06-12");
+    await loanEnding("2031-03-12");
 
     await sendDueTomorrowReminders(NOW, getClient);
 
@@ -128,12 +132,12 @@ describe.skipIf(!testDatabaseUrl)("due-tomorrow reminders (test database)", () =
   });
 
   it.each<[string, string, LoanStatus]>([
-    ["a picked-up loan due today", "2030-06-11", "PICKED_UP"],
-    ["a picked-up loan due the day after tomorrow", "2030-06-13", "PICKED_UP"],
-    ["a picked-up loan already past due", "2030-06-10", "PICKED_UP"],
-    ["an approved loan not yet picked up", "2030-06-12", "ACTIVE"],
-    ["a returned loan", "2030-06-12", "RETURNED"],
-    ["a cancelled loan", "2030-06-12", "CANCELLED"],
+    ["a picked-up loan due today", "2031-03-11", "PICKED_UP"],
+    ["a picked-up loan due the day after tomorrow", "2031-03-13", "PICKED_UP"],
+    ["a picked-up loan already past due", "2031-03-10", "PICKED_UP"],
+    ["an approved loan not yet picked up", "2031-03-12", "ACTIVE"],
+    ["a returned loan", "2031-03-12", "RETURNED"],
+    ["a cancelled loan", "2031-03-12", "CANCELLED"],
   ])("sends nothing for %s", async (_label, end, status) => {
     const loan = await loanEnding(end, status);
 
@@ -143,8 +147,8 @@ describe.skipIf(!testDatabaseUrl)("due-tomorrow reminders (test database)", () =
   });
 
   it("reminds borrowers in every community, each in their loan's community", async () => {
-    const alphaLoan = await loanEnding("2030-06-12");
-    const betaLoan = await loanEnding("2030-06-12", "PICKED_UP", lena, eve, ladder);
+    const alphaLoan = await loanEnding("2031-03-12");
+    const betaLoan = await loanEnding("2031-03-12", "PICKED_UP", lena, eve, ladder);
 
     expect(await sendDueTomorrowReminders(NOW, getClient)).toBe(2);
 
@@ -153,7 +157,7 @@ describe.skipIf(!testDatabaseUrl)("due-tomorrow reminders (test database)", () =
   });
 
   it("sends nothing to a borrower who has left the loan's community", async () => {
-    const loan = await loanEnding("2030-06-12");
+    const loan = await loanEnding("2031-03-12");
     await db.membership.delete({ where: { userId_communityId: { userId: bob.id, communityId: alpha.id } } });
 
     expect(await sendDueTomorrowReminders(NOW, getClient)).toBe(0);
@@ -161,16 +165,16 @@ describe.skipIf(!testDatabaseUrl)("due-tomorrow reminders (test database)", () =
   });
 
   it("doesn't remind twice when the job runs again, even later the same day", async () => {
-    const loan = await loanEnding("2030-06-12");
+    const loan = await loanEnding("2031-03-12");
 
     expect(await sendDueTomorrowReminders(NOW, getClient)).toBe(1);
-    expect(await sendDueTomorrowReminders(new Date("2030-06-11T20:00:00.000Z"), getClient)).toBe(0);
+    expect(await sendDueTomorrowReminders(new Date("2031-03-11T20:00:00.000Z"), getClient)).toBe(0);
 
     expect(await remindersFor(loan)).toHaveLength(1);
   });
 
   it("doesn't remind twice when two runs race", async () => {
-    const loan = await loanEnding("2030-06-12");
+    const loan = await loanEnding("2031-03-12");
 
     const sent = await Promise.all([sendDueTomorrowReminders(NOW, getClient), sendDueTomorrowReminders(NOW, getClient)]);
 
@@ -179,7 +183,7 @@ describe.skipIf(!testDatabaseUrl)("due-tomorrow reminders (test database)", () =
   });
 
   it("rejects a second reminder for the same loan at the database level", async () => {
-    const loan = await loanEnding("2030-06-12");
+    const loan = await loanEnding("2031-03-12");
     const row = { userId: bob.id, communityId: alpha.id, type: "LOAN_DUE_TOMORROW" as const, itemId: drill.id, loanId: loan.id };
     await db.notification.create({ data: row });
 
@@ -187,7 +191,7 @@ describe.skipIf(!testDatabaseUrl)("due-tomorrow reminders (test database)", () =
   });
 
   it("shows the reminder on the borrower's notifications page, and to nobody else", async () => {
-    const loan = await loanEnding("2030-06-12");
+    const loan = await loanEnding("2031-03-12");
 
     await sendDueTomorrowReminders(NOW, getClient);
 
@@ -197,14 +201,14 @@ describe.skipIf(!testDatabaseUrl)("due-tomorrow reminders (test database)", () =
         read: false,
         community: { id: alpha.id, name: "Alpha" },
         listing: { id: drill.id, title: "Drill" },
-        loan: { id: loan.id, endDate: d("2030-06-12") },
+        loan: { id: loan.id, endDate: d("2031-03-12") },
       }),
     ]);
     expect(await listNotifications(lena, getClient)).toEqual([]);
   });
 
   it("removes the reminder with its loan", async () => {
-    const loan = await loanEnding("2030-06-12");
+    const loan = await loanEnding("2031-03-12");
     await sendDueTomorrowReminders(NOW, getClient);
 
     await db.loan.delete({ where: { id: loan.id } });
