@@ -270,3 +270,49 @@ describe("markNotificationsRead", () => {
     await expect(markNotificationsRead(USER, UP_TO, getClient)).resolves.toBe(2);
   });
 });
+
+// US-5 AC3 (#11): a borrower is told when the lender declines their request.
+describe("listNotifications: declined loan requests", () => {
+  const START = new Date("2030-06-10T00:00:00Z");
+  const END = new Date("2030-06-12T00:00:00Z");
+
+  /** A LOAN_REQUEST_DECLINED row as the list query selects it. */
+  function declinedRow(overrides: Record<string, unknown> = {}) {
+    return row({
+      type: "LOAN_REQUEST_DECLINED",
+      borrowRequest: { id: "request-1", startDate: START, endDate: END },
+      ...overrides,
+    });
+  }
+
+  it("selects the declined request's id and dates, and nothing else from it", async () => {
+    await listNotifications(USER, getClient);
+
+    const select = findMany.mock.calls[0]?.[0]?.select;
+    expect(select?.borrowRequest).toStrictEqual({ select: { id: true, startDate: true, endDate: true } });
+  });
+
+  it("maps a decline to loan_request_declined with the listing's id and title and the requested dates", async () => {
+    findMany.mockResolvedValue([declinedRow()]);
+
+    await expect(listNotifications(USER, getClient)).resolves.toStrictEqual([
+      {
+        id: "notification-1",
+        kind: "loan_request_declined",
+        createdAt: CREATED,
+        read: false,
+        community: COMMUNITY,
+        listing: { id: "item-1", title: "Cordless drill" },
+        request: { id: "request-1", startDate: START, endDate: END },
+      },
+    ]);
+  });
+
+  it("skips a decline whose request is gone", async () => {
+    findMany.mockResolvedValue([declinedRow({ borrowRequest: null }), row({ id: "notification-2" })]);
+
+    const notices = await listNotifications(USER, getClient);
+
+    expect(notices.map((n) => n.id)).toStrictEqual(["notification-2"]);
+  });
+});

@@ -245,7 +245,8 @@ export async function approveLoanRequest(
  *   request's PUBLISHED item in `communityId`, is still a member there, and
  *   the request is PENDING.
  * - `notifier.requestDeclined` runs inside the same transaction, with the
- *   borrower read from the locked request row. If it throws, the decline is
+ *   borrower read from the locked request row and the community the locked
+ *   item belongs to. If it throws, the decline is
  *   rolled back and the error propagates.
  */
 export async function declineLoanRequest(
@@ -274,7 +275,12 @@ export async function declineLoanRequest(
     if (count !== 1) {
       return "not_found";
     }
-    await notifier.requestDeclined(tx, { recipientId: locked.borrowerId, requestId: locked.id, itemId: item.id });
+    await notifier.requestDeclined(tx, {
+      recipientId: locked.borrowerId,
+      communityId: input.communityId,
+      requestId: locked.id,
+      itemId: item.id,
+    });
     return "declined";
   });
 }

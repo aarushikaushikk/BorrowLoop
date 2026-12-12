@@ -11,7 +11,12 @@ vi.mock("server-only", () => ({}));
 import { addBlockedRange, type AvailabilityDb } from "@/server/dal/availability";
 import { approveLoanRequest, createLoanRequest, declineLoanRequest } from "@/server/dal/loan-requests";
 import type { DayRange } from "@/server/domain/booking";
-import type { LoanRequestDeclinedEvent, LoanRequestNotifier } from "@/server/notifications/loan-request-notifier";
+import { listNotifications } from "@/server/dal/notifications";
+import {
+  prismaLoanRequestNotifier,
+  type LoanRequestDeclinedEvent,
+  type LoanRequestNotifier,
+} from "@/server/notifications/loan-request-notifier";
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 
@@ -631,9 +636,9 @@ describe.skipIf(!testDatabaseUrl)("loan requests (test database)", () => {
 
       await declineLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, notifier, getClient);
 
-      expect(calls).toEqual([{ recipientId: bob.id, requestId: request.id, itemId: drill.id }]);
+      expect(calls).toEqual([{ recipientId: bob.id, communityId: alpha.id, requestId: request.id, itemId: drill.id }]);
       // Exactly these keys: no email, name, location or message text.
-      expect(Object.keys(calls[0] ?? {}).sort()).toEqual(["itemId", "recipientId", "requestId"]);
+      expect(Object.keys(calls[0] ?? {}).sort()).toEqual(["communityId", "itemId", "recipientId", "requestId"]);
     });
 
     it("calls the notifier inside the decline transaction, before the decline is visible to others", async () => {
@@ -711,6 +716,148 @@ describe.skipIf(!testDatabaseUrl)("loan requests (test database)", () => {
       );
       expect(await requestStatus(request.id)).toBe("PENDING");
       expect(calls).toEqual([]);
+    });
+  });
+
+  // ---------- AC3: borrower notified through the real in-app notifier ----------
+
+  describe("declineLoanRequest with the in-app notifier (AC3)", () => {
+    const notifier = prismaLoanRequestNotifier;
+
+    function declineNotifications(requestId: string) {
+      return db.notification.findMany({
+        where: { borrowRequestId: requestId },
+        select: { userId: true, communityId: true, type: true, itemId: true, borrowRequestId: true, readAt: true },
+      });
+    }
+
+    function notificationCountFor(user: Ref) {
+      return db.notification.count({ where: { userId: user.id } });
+    }
+
+    it("stores exactly one unread LOAN_REQUEST_DECLINED notification for the borrower", async () => {
+      const request = await pendingRequest(bob, "2030-06-10", "2030-06-12");
+
+      expect(await declineLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, notifier, getClient)).toBe(
+        "declined",
+      );
+
+      expect(await declineNotifications(request.id)).toEqual([
+        {
+          userId: bob.id,
+          communityId: alpha.id,
+          type: "LOAN_REQUEST_DECLINED",
+          itemId: drill.id,
+          borrowRequestId: request.id,
+          readAt: null,
+        },
+      ]);
+    });
+
+    it("notifies only the borrower: not the lender, other members, the admin or other communities", async () => {
+      const request = await pendingRequest(bob, "2030-06-10", "2030-06-12");
+
+      await declineLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, notifier, getClient);
+
+      expect(await notificationCountFor(bob)).toBe(1);
+      for (const other of [lena, cara, dave, eve]) {
+        expect(await notificationCountFor(other)).toBe(0);
+      }
+    });
+
+    it("shows the decline on the borrower's notifications page with the item and dates, and to nobody else", async () => {
+      const request = await pendingRequest(bob, "2030-06-10", "2030-06-12");
+
+      await declineLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, notifier, getClient);
+
+      expect(await listNotifications(bob, getClient)).toEqual([
+        expect.objectContaining({
+          kind: "loan_request_declined",
+          read: false,
+          community: { id: alpha.id, name: "Alpha" },
+          listing: { id: drill.id, title: "Drill" },
+          request: { id: request.id, startDate: d("2030-06-10"), endDate: d("2030-06-12") },
+        }),
+      ]);
+      expect(await listNotifications(lena, getClient)).toEqual([]);
+      expect(await listNotifications(cara, getClient)).toEqual([]);
+    });
+
+    it("hides the notification once the borrower has left the community", async () => {
+      const request = await pendingRequest(bob, "2030-06-10", "2030-06-12");
+      await declineLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, notifier, getClient);
+
+      await db.membership.delete({ where: { userId_communityId: { userId: bob.id, communityId: alpha.id } } });
+
+      expect(await listNotifications(bob, getClient)).toEqual([]);
+    });
+
+    it("keeps the dates open: the same dates can be requested and approved after the decline", async () => {
+      const request = await pendingRequest(bob, "2030-06-10", "2030-06-12");
+
+      await declineLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, notifier, getClient);
+
+      expect(await loansForRequest(request.id)).toHaveLength(0);
+      const again = await createLoanRequest(
+        cara,
+        { communityId: alpha.id, itemId: drill.id, range: range("2030-06-10", "2030-06-12") },
+        getClient,
+      );
+      expect(again).toEqual({ id: expect.any(String) });
+      const againId = typeof again === "object" ? again.id : "";
+      expect(await approveLoanRequest(lena, { communityId: alpha.id, requestId: againId }, getClient)).toBe("approved");
+      expect(await declineNotifications(request.id)).toHaveLength(1);
+    });
+
+    it("doesn't notify twice when the same request is declined again", async () => {
+      const request = await pendingRequest(bob, "2030-06-10", "2030-06-12");
+
+      expect(await declineLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, notifier, getClient)).toBe(
+        "declined",
+      );
+      expect(await declineLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, notifier, getClient)).toBe(
+        "not_found",
+      );
+
+      expect(await declineNotifications(request.id)).toHaveLength(1);
+    });
+
+    it("doesn't notify twice when two declines of the same request race", async () => {
+      const request = await pendingRequest(bob, "2030-06-10", "2030-06-12");
+
+      const results = await Promise.all([
+        declineLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, notifier, getClient),
+        declineLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, notifier, getClient),
+      ]);
+
+      expect([...results].sort()).toEqual(["declined", "not_found"]);
+      expect(await declineNotifications(request.id)).toHaveLength(1);
+    });
+
+    it("doesn't notify when the request was approved instead", async () => {
+      const request = await pendingRequest(bob, "2030-06-10", "2030-06-12");
+      await approveLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, getClient);
+
+      expect(await declineLoanRequest(lena, { communityId: alpha.id, requestId: request.id }, notifier, getClient)).toBe(
+        "not_found",
+      );
+      expect(await notificationCountFor(bob)).toBe(0);
+    });
+
+    it.each([
+      ["the borrower themselves", () => ({ user: bob, communityId: alpha.id })],
+      ["another member of the community", () => ({ user: cara, communityId: alpha.id })],
+      ["a community admin who doesn't own the item", () => ({ user: dave, communityId: alpha.id })],
+      ["a member of another community", () => ({ user: eve, communityId: alpha.id })],
+      ["the owner naming a different community", () => ({ user: lena, communityId: beta.id })],
+    ])("stores no notification when %s tries to decline", async (_label, scenario) => {
+      const request = await pendingRequest(bob, "2030-06-10", "2030-06-12");
+      const { user, communityId } = scenario();
+
+      expect(await declineLoanRequest(user, { communityId, requestId: request.id }, notifier, getClient)).toBe("not_found");
+
+      expect(await requestStatus(request.id)).toBe("PENDING");
+      expect(await db.notification.count({ where: { userId: { in: [lena.id, bob.id, cara.id, dave.id, eve.id] } } })).toBe(0);
     });
   });
 

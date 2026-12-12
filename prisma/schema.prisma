@@ -65,6 +65,8 @@ enum NotificationType {
   LISTING_SUBMITTED
   LISTING_APPROVED
   LISTING_REJECTED
+  /// US-5 AC3 (#11): the lender declined the borrower's request.
+  LOAN_REQUEST_DECLINED
 }
 
 enum ReportStatus {
@@ -233,9 +235,10 @@ model BorrowRequest {
   createdAt  DateTime            @default(now())
   updatedAt  DateTime            @updatedAt
 
-  item     Item  @relation(fields: [itemId], references: [id], onDelete: Cascade)
-  borrower User  @relation(fields: [borrowerId], references: [id], onDelete: Cascade)
-  loan     Loan?
+  item          Item           @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  borrower      User           @relation(fields: [borrowerId], references: [id], onDelete: Cascade)
+  loan          Loan?
+  notifications Notification[]
 
   @@index([itemId, status])
   @@index([borrowerId])
@@ -307,19 +310,23 @@ model Report {
 /// record it is about instead of copying its content; never holds emails,
 /// locations or chat. Later stories add their own nullable foreign key.
 model Notification {
-  id          String           @id @default(cuid())
+  id              String           @id @default(cuid())
   /// The recipient, always derived on the server from the database.
-  userId      String
-  communityId String
-  type        NotificationType
-  itemId      String?
-  createdAt   DateTime         @default(now())
-  readAt      DateTime?
+  userId          String
+  communityId     String
+  type            NotificationType
+  itemId          String?
+  /// The declined request (LOAN_REQUEST_DECLINED, US-5 #11).
+  borrowRequestId String?
+  createdAt       DateTime         @default(now())
+  readAt          DateTime?
 
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
-  item      Item?     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  community     Community      @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  item          Item?          @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  borrowRequest BorrowRequest? @relation(fields: [borrowRequestId], references: [id], onDelete: Cascade)
 
   @@index([userId, readAt, createdAt])
   @@index([itemId])
+  @@index([borrowRequestId])
 }

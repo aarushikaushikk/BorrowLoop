@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import type { ReactElement } from "react";
 import { MarkNotificationsRead } from "@/app/(app)/notifications/mark-notifications-read";
 import { NOTIFICATIONS_PATH } from "@/lib/auth/routes";
+import { formatDateRange, fromDbDate } from "@/lib/dates/calendar-date";
 import { REVIEW_REASON_LABELS } from "@/lib/items/review-reasons";
 import { formatHours, hoursSince } from "@/lib/items/review-wait";
 import { requireUser } from "@/server/auth/session";
@@ -121,6 +122,19 @@ function NotificationCard({ notification, now }: { notification: NotificationVie
           )}
           <Link href={`/c/${community.id}/admin`} className={linkClass}>
             Open the review queue
+          </Link>
+        </>
+      ) : null}
+
+      {notification.kind === "loan_request_declined" ? (
+        <>
+          <p className="text-sm">
+            Your request to borrow <strong>{notification.listing.title}</strong> in {community.name} for{" "}
+            {formatDateRange(fromDbDate(notification.request.startDate), fromDbDate(notification.request.endDate))}{" "}
+            was declined.
+          </p>
+          <Link href={`/c/${community.id}/items/${notification.listing.id}`} className={linkClass}>
+            View the item
           </Link>
         </>
       ) : null}
