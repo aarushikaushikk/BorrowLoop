@@ -371,6 +371,36 @@ describe("removeBlockedRange", () => {
     expect(outerDeleteMany).not.toHaveBeenCalled();
   });
 
+  it("keeps the status literals in both lock statements in step with BLOCKABLE_STATUSES", async () => {
+    // The lock SQL can't bind the enum list, so it repeats it as literals. The
+    // delete's `status.in` is BLOCKABLE_STATUSES itself; both SQL lists must match it.
+    const inList = (sql: string): string[] => {
+      const match = /"status" IN \(([^)]*)\)/.exec(sql);
+      expect(match).not.toBeNull();
+      return (match?.[1] ?? "").split(",").map((literal) => literal.trim().replace(/^'|'$/g, ""));
+    };
+
+    txQueryRaw.mockResolvedValue([{ id: "block-a" }]);
+    txDeleteMany.mockResolvedValue({ count: 1 });
+    await removeBlockedRange(USER, { communityId: COMMUNITY_ID, availabilityId: "block-a" }, getClient);
+    const removeSql = lockStatement().sql;
+    const [{ where }] = txDeleteMany.mock.calls[0] as [{ where: { item: { status: { in: string[] } } } }];
+    const blockable = where.item.status.in;
+
+    txQueryRaw.mockReset();
+    txQueryRaw.mockResolvedValue([{ id: ITEM_ID }]);
+    txCreate.mockResolvedValue({ id: "block-new" });
+    await addBlockedRange(
+      USER,
+      { communityId: COMMUNITY_ID, itemId: ITEM_ID, range: { startDate: TODAY, endDate: TODAY, note: null } },
+      getClient,
+    );
+    const addSql = lockStatement().sql;
+
+    expect(inList(removeSql)).toEqual(blockable);
+    expect(inList(addSql)).toEqual(blockable);
+  });
+
   it("returns not_found and deletes nothing when the block isn't on the user's own PUBLISHED or PENDING_REVIEW item", async () => {
     txQueryRaw.mockResolvedValue([]);
 
