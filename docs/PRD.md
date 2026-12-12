@@ -167,12 +167,17 @@ Owners for Sprint 2 stories: ⚠ not yet assigned.
 5. When an open request is created, **lenders in the borrower's community are notified**. Notifications never go to anyone outside that community.
 6. *(Proposed)* If Claude is unavailable, search falls back to non-AI keyword results without explanations.
 
-**⚠ Needs team decision: Claude API removed.** The Claude API was removed from the app on 2026-12-06 (US-2, #7). The ranking and explanations in criteria 2, 3, and 6 depend on it, so the team needs to revisit this story.
+**Decided 2026-12-12 (#10, D18): no AI.** The Claude API was removed on 2026-12-06 (US-2, #7), so criteria 2, 3, and 6 change:
+- Matching uses keywords plus a small hand-written synonym table (for example, "hang shelves" finds drills, stud finders, and levels). Dates are read from the text ("this Saturday", "Dec 20", "this weekend") or from the date fields.
+- Each match gets a one-line reason built from what matched, such as `Title matches "drill" (for "hang shelves") · Free Dec 19, 2026`.
+- Results come only from the database query, which is scoped to the borrower's community, published listings they don't own, and items free on the requested dates. There's no AI to fall back from.
 
-**⚠ Needs team decision**
-- ~~How notifications are delivered.~~ **Decided 2026-12-08 (D16, #57):** in-app, through the `/notifications` page. Open requests add their own notification type.
-- Who counts as a "community lender" for notifications. *(Proposed)* Every active member except the requester.
-- When open requests expire.
+Plan: `docs/design/US4PLAN.md`.
+
+**Decided**
+- ~~How notifications are delivered.~~ **Decided 2026-12-08 (D16, #57):** in-app, through the `/notifications` page. Open requests add their own notification type (`OPEN_REQUEST_POSTED`).
+- ~~Who counts as a "community lender" for notifications.~~ **Decided 2026-12-12 (#10):** every member of the community except the requester.
+- ~~When open requests expire.~~ **Decided 2026-12-12 (#10):** the day after the requested end date, or 14 days after posting if there are no dates. The requester can also close one.
 
 #### US-5: Loan requests (Required)
 

@@ -14,17 +14,23 @@ export type NotificationTx = Pick<Prisma.TransactionClient, "notification">;
  *
  * - `userId` is the recipient. Callers always derive it on the server from
  *   the database, never from client input.
- * - The notification points at the record it's about (`itemId`) instead of
- *   copying its content, so it never holds emails, locations or chat.
- * - Later stories (US-4, US-6, US-8) extend this into a union on `type`, each
- *   with its own reference.
+ * - The notification points at the record it's about instead of copying its
+ *   content, so it never holds emails, locations or chat: `itemId` for the
+ *   listing review types, `openRequestId` for OPEN_REQUEST_POSTED (US-4 #10).
  */
-export type NotificationInput = {
-  type: NotificationType;
-  userId: string;
-  communityId: string;
-  itemId: string;
-};
+export type NotificationInput =
+  | {
+      type: Exclude<NotificationType, "OPEN_REQUEST_POSTED">;
+      userId: string;
+      communityId: string;
+      itemId: string;
+    }
+  | {
+      type: "OPEN_REQUEST_POSTED";
+      userId: string;
+      communityId: string;
+      openRequestId: string;
+    };
 
 /** Writes notifications. Tests swap in a mock and assert on recipients and content. */
 export interface Notifier {
@@ -34,7 +40,13 @@ export interface Notifier {
 
 /** The row for one notification: only the four known fields, whatever else was passed. */
 function toRow(input: NotificationInput) {
-  return { userId: input.userId, communityId: input.communityId, type: input.type, itemId: input.itemId };
+  // RED: still writes only the listing reference; OPEN_REQUEST_POSTED arrives in GREEN.
+  return {
+    userId: input.userId,
+    communityId: input.communityId,
+    type: input.type,
+    itemId: "itemId" in input ? input.itemId : undefined,
+  };
 }
 
 /** The default notifier: one `Notification` row per recipient. */

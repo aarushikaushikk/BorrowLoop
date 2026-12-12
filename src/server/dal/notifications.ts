@@ -44,6 +44,17 @@ export type NotificationView = NotificationBase &
         listing: { id: string; title: string };
         loan: { id: string; endDate: Date };
       }
+    | {
+        /** For a member: someone else in the community is looking for something (US-4 AC3). */
+        kind: "open_request_posted";
+        openRequest: {
+          id: string;
+          description: string;
+          requesterName: string | null;
+          startDate: Date | null;
+          endDate: Date | null;
+        };
+      }
   );
 
 /** How many notifications the page shows at most. */
@@ -147,6 +158,9 @@ export async function listNotifications(
           },
         ];
       }
+      case NotificationType.OPEN_REQUEST_POSTED:
+        // RED stub: open request notices arrive in the GREEN step.
+        return [];
       case NotificationType.LOAN_DUE_TOMORROW: {
         const { loan } = row;
         if (!loan) {

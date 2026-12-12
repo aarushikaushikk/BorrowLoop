@@ -92,3 +92,41 @@ describe("prismaNotifier.notifyMany", () => {
     expect(createMany).not.toHaveBeenCalled();
   });
 });
+
+// US-4 AC3 (#10): an open request notice points at the open request, not an item.
+describe("prismaNotifier: open request notices", () => {
+  const OPEN_REQUEST_NOTICE: NotificationInput = {
+    type: NotificationType.OPEN_REQUEST_POSTED,
+    userId: "member-1",
+    communityId: "community-1",
+    openRequestId: "open-request-1",
+  };
+
+  it("writes the recipient, community, type and open request, and no item", async () => {
+    await prismaNotifier.notify(fakeTx, OPEN_REQUEST_NOTICE);
+
+    expect(create.mock.calls[0]?.[0]).toStrictEqual({
+      data: {
+        userId: "member-1",
+        communityId: "community-1",
+        type: NotificationType.OPEN_REQUEST_POSTED,
+        openRequestId: "open-request-1",
+      },
+    });
+  });
+
+  it("writes one row per recipient in notifyMany", async () => {
+    await prismaNotifier.notifyMany(fakeTx, [OPEN_REQUEST_NOTICE, { ...OPEN_REQUEST_NOTICE, userId: "member-2" }]);
+
+    expect(createMany.mock.calls[0]?.[0]?.data).toStrictEqual([
+      { userId: "member-1", communityId: "community-1", type: "OPEN_REQUEST_POSTED", openRequestId: "open-request-1" },
+      { userId: "member-2", communityId: "community-1", type: "OPEN_REQUEST_POSTED", openRequestId: "open-request-1" },
+    ]);
+  });
+
+  it("ignores an item ID smuggled into an open request notice", async () => {
+    await prismaNotifier.notify(fakeTx, { ...OPEN_REQUEST_NOTICE, itemId: "item-1" } as NotificationInput);
+
+    expect(create.mock.calls[0]?.[0]?.data).not.toHaveProperty("itemId");
+  });
+});
