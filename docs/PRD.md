@@ -239,10 +239,11 @@ Owners for Sprint 3 stories: ⚠ not yet assigned. US-10 is optional in this spr
 3. A user's **trust score is shown only once they have at least three ratings**. Below that, the UI shows something like "New member" or "Not enough ratings yet."
 4. *(Proposed)* Ratings use a fixed scale with an optional short comment of bounded length.
 
-**⚠ Needs team decision**
-- Whether ratings go both ways (lenders also rate borrowers) or only borrower → lender as stated in the roles.
-- Rating scale (proposed 1–5) and how the trust score is calculated (proposed: mean rating).
-- Whether ratings can be edited or deleted, and any rating window (for example, within 14 days of return).
+**Decided (2026-12-12, #20)**
+- Ratings go **both ways**: the borrower and the lender of a returned loan each rate the other once (#20: "rate the other person").
+- The scale is **1–5**, score only. The `comment` column isn't used in v1.
+- The trust score is the **mean** of the ratings a user received **in that community**, rounded to one decimal. It's shown from three ratings, and below that the UI shows "Not enough ratings yet". It appears on "My loans", next to the other participant.
+- Ratings are **final**. They can't be edited or deleted, and there's no rating window.
 
 #### US-8: Moderation (Required)
 
