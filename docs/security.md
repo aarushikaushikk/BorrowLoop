@@ -100,6 +100,7 @@ BorrowLoop holds personal data (names, emails, photos), private messages, loan h
 - **Never** prefix secrets with `NEXT_PUBLIC_`. Never import server modules that read secrets into Client Components. Modules that use secrets import `server-only`.
 - Never put secrets in source code, logs, error messages, test fixtures, screenshots, browser bundles, or commits.
 - **Claude Code must not read or modify `.env*` files** unless a human explicitly authorizes a specific, safe operation.
+- Defense in depth (#15): a PreToolUse hook (`.claude/hooks/protect-files.mjs`) refuses Claude's file-edit tools on `.env*`, `prisma/migrations/` and lock files, on top of the `permissions.deny` rules. It doesn't cover Bash, so it doesn't replace them.
 - Logs exclude message bodies, emails, locations, and tokens.
 
 ## 10. AI security (Claude)

@@ -1,0 +1,9 @@
+# Generated or tool-owned files.
+src/generated/
+.next/
+coverage/
+node_modules/
+prisma/migrations/
+package-lock.json
+# Docs keep hand-aligned tables that Prettier would rewrite.
+*.md
