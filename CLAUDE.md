@@ -74,6 +74,12 @@ Ownership for Sprint 2, Sprint 3, and the Borrow Match agent is **undecided**. D
 
 **MCP:** the project-scoped Playwright MCP server (`.mcp.json`) drives a browser against the **local dev server only**. Setup, the manual Google sign-in step, and safety rules are in `docs/mcp/playwright-mcp.md`.
 
+**Hooks** (`.claude/settings.json`, scripts in `.claude/hooks/`, #15). Review or turn them off through `/hooks`.
+
+- **PreToolUse** (`protect-files.mjs`): refuses Edit/Write/MultiEdit/NotebookEdit on `.env*`, anything under `prisma/migrations/`, and lock files (`package-lock.json` and others). It fails closed. It doesn't see Bash redirection, so the `permissions.deny` rules and the human Git workflow remain the backstop.
+- **PostToolUse** (`format-and-lint.mjs`): runs Prettier (`.prettierrc.json`, width 120) and then `eslint --fix` on the edited file only. Problems that can't be fixed come back to Claude as context. Markdown, generated files and migrations are skipped (`.prettierignore`). The rest of the repo isn't reformatted.
+- **Stop** (`run-tests.mjs`): runs `npm test` (the `unit` project, so never a database) and shows a summary when tests fail. It only reports and never blocks, because a TDD RED checkpoint stops with failing tests on purpose.
+
 Don't install dependencies (test tooling included) unless the human asks you to.
 
 ## Stack and non-default configuration (current)
