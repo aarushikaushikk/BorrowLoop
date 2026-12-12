@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listItems } from "@/test/markup";
 import type { CommunityAccessResult } from "@/server/auth/guards";
 import type { LoanTransitionAction, MyLoan } from "@/server/dal/loans";
+import type { TrustScore } from "@/server/domain/trust-score";
 
 // connection() only works inside a real Next.js request; it is a no-op here.
 const { connectionMock } = vi.hoisted(() => ({ connectionMock: vi.fn(async () => {}) }));
@@ -12,7 +13,7 @@ vi.mock("next/server", async (importOriginal) => ({
   connection: connectionMock,
 }));
 
-const { getCommunityAccessMock, listMyLoansMock, notFoundMock } = vi.hoisted(() => ({
+const { getCommunityAccessMock, listMyLoansMock, getTrustScoresMock, notFoundMock } = vi.hoisted(() => ({
   getCommunityAccessMock: vi.fn<
     (input: { params: unknown; level: "member" | "admin"; callbackPath: string }) => Promise<{
       user: { id: string; name: string | null; image: string | null };
@@ -20,6 +21,8 @@ const { getCommunityAccessMock, listMyLoansMock, notFoundMock } = vi.hoisted(() 
     }>
   >(),
   listMyLoansMock: vi.fn<(user: { id: string }, communityId: string, now: Date) => Promise<MyLoan[]>>(),
+  getTrustScoresMock:
+    vi.fn<(viewer: { id: string }, communityId: string, userIds: string[]) => Promise<Map<string, TrustScore>>>(),
   notFoundMock: vi.fn((): never => {
     throw new Error("NEXT_HTTP_ERROR_FALLBACK;404");
   }),
@@ -28,11 +31,17 @@ const { getCommunityAccessMock, listMyLoansMock, notFoundMock } = vi.hoisted(() 
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/auth/community-access", () => ({ getCommunityAccess: getCommunityAccessMock }));
 vi.mock("@/server/dal/loans", () => ({ listMyLoans: listMyLoansMock }));
+vi.mock("@/server/dal/ratings", () => ({ getTrustScores: getTrustScoresMock }));
 vi.mock("next/navigation", () => ({ notFound: notFoundMock }));
 // The client button, replaced by a marker that shows which action it offers.
 vi.mock("@/app/(app)/c/[communityId]/loans/loan-action-button", () => ({
   LoanActionButton: ({ loanId, action }: { loanId: string; action: LoanTransitionAction }) =>
     createElement("span", { "data-loan-action": action, "data-loan-id": loanId }),
+}));
+
+// The client rating form, replaced by a marker naming its loan.
+vi.mock("@/app/(app)/c/[communityId]/loans/rate-loan-form", () => ({
+  RateLoanForm: ({ loanId }: { loanId: string }) => createElement("span", { "data-rate-loan": loanId }),
 }));
 
 import { MyLoansContent } from "@/app/(app)/c/[communityId]/loans/my-loans-content";
@@ -53,6 +62,8 @@ function loan(overrides: Partial<MyLoan> = {}): MyLoan {
     state: "APPROVED",
     item: { id: "clx0item00000001", title: "Cordless drill" },
     otherPartyName: "Bob",
+    otherPartyId: "clx0bob000000001",
+    myRating: null,
     startDate: new Date("2030-06-10T00:00:00.000Z"),
     endDate: new Date("2030-06-12T00:00:00.000Z"),
     overdue: false,
@@ -80,9 +91,11 @@ function actionsIn(html: string): string[] {
 beforeEach(() => {
   getCommunityAccessMock.mockReset();
   listMyLoansMock.mockReset();
+  getTrustScoresMock.mockReset();
   notFoundMock.mockClear();
   getCommunityAccessMock.mockResolvedValue({ user: SESSION_USER, access: ALLOW });
   listMyLoansMock.mockResolvedValue([]);
+  getTrustScoresMock.mockResolvedValue(new Map());
 });
 
 describe("MyLoansContent access", () => {
@@ -218,5 +231,99 @@ describe("MyLoansContent lifecycle controls (AC1)", () => {
 
     expect(first).toContain('data-loan-id="loan-a"');
     expect(second).toContain('data-loan-id="loan-b"');
+  });
+});
+
+// ---------- US-7 (#20): ratings ----------
+
+function rateFormsIn(html: string): string[] {
+  return [...html.matchAll(/data-rate-loan="([^"]+)"/g)].map((match) => match[1] ?? "");
+}
+
+describe("MyLoansContent rating (US-7 AC1)", () => {
+  it.each<MyLoan["role"]>(["lender", "borrower"])(
+    "offers the %s a rating form on a returned loan they haven't rated",
+    async (role) => {
+      listMyLoansMock.mockResolvedValue([loan({ id: "loan-r", role, state: "RETURNED", myRating: null })]);
+
+      const [item = ""] = listItems(await render());
+
+      expect(rateFormsIn(item)).toEqual(["loan-r"]);
+    },
+  );
+
+  it.each<MyLoan["state"]>(["APPROVED", "PICKED_UP", "CANCELLED"])("offers no rating form on a %s loan", async (state) => {
+    listMyLoansMock.mockResolvedValue([loan({ state, myRating: null })]);
+
+    const [item = ""] = listItems(await render());
+
+    expect(rateFormsIn(item)).toEqual([]);
+  });
+
+  it("shows the user's own rating instead of the form once they've rated", async () => {
+    listMyLoansMock.mockResolvedValue([loan({ state: "RETURNED", otherPartyName: "Bob", myRating: 4 })]);
+
+    const [item = ""] = listItems(await render());
+
+    expect(rateFormsIn(item)).toEqual([]);
+    expect(text(item)).toContain("You rated Bob 4/5");
+  });
+});
+
+describe("MyLoansContent trust score (US-7 AC2)", () => {
+  it("reads trust scores once, as the session user, in the authorized community, for the other participants", async () => {
+    listMyLoansMock.mockResolvedValue([
+      loan({ id: "loan-a", otherPartyId: "clx0bob000000001" }),
+      loan({ id: "loan-b", otherPartyId: "clx0cara00000001" }),
+      loan({ id: "loan-c", otherPartyId: "clx0bob000000001" }),
+    ]);
+
+    await render();
+
+    expect(getTrustScoresMock).toHaveBeenCalledTimes(1);
+    const [viewer, communityId, userIds] = getTrustScoresMock.mock.calls[0] ?? [];
+    expect(viewer).toEqual({ id: SESSION_USER.id });
+    expect(communityId).toBe(AUTHORIZED_COMMUNITY_ID);
+    expect([...(userIds ?? [])].sort()).toEqual(["clx0bob000000001", "clx0cara00000001"]);
+  });
+
+  it("shows the other participant's average and rating count once they have at least 3", async () => {
+    listMyLoansMock.mockResolvedValue([loan({ otherPartyId: "clx0bob000000001" })]);
+    getTrustScoresMock.mockResolvedValue(new Map([["clx0bob000000001", { kind: "score", average: 4.3, count: 5 }]]));
+
+    const [item = ""] = listItems(await render());
+
+    expect(text(item)).toContain("4.3");
+    expect(text(item)).toContain("5 ratings");
+    expect(text(item)).not.toContain("Not enough ratings yet");
+  });
+
+  it.each([0, 2])("shows 'Not enough ratings yet' with %i rating(s)", async (count) => {
+    listMyLoansMock.mockResolvedValue([loan({ otherPartyId: "clx0bob000000001" })]);
+    getTrustScoresMock.mockResolvedValue(new Map([["clx0bob000000001", { kind: "not_enough", count }]]));
+
+    const [item = ""] = listItems(await render());
+
+    expect(text(item)).toContain("Not enough ratings yet");
+  });
+
+  it("shows 'Not enough ratings yet' when no score came back for the participant", async () => {
+    listMyLoansMock.mockResolvedValue([loan({ otherPartyId: "clx0bob000000001" })]);
+
+    const [item = ""] = listItems(await render());
+
+    expect(text(item)).toContain("Not enough ratings yet");
+  });
+
+  it("never renders the other participant's ID", async () => {
+    listMyLoansMock.mockResolvedValue([loan({ otherPartyId: "clx0bob000000001" })]);
+
+    expect(await render()).not.toContain("clx0bob000000001");
+  });
+
+  it("reads no trust scores when there are no loans", async () => {
+    await render();
+
+    expect(getTrustScoresMock).not.toHaveBeenCalled();
   });
 });
