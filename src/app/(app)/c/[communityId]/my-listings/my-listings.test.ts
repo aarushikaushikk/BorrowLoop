@@ -197,7 +197,8 @@ describe("MyListingsContent listings", () => {
     expect(item).not.toContain("Reason:");
   });
 
-  it("links only live listings to the item page", async () => {
+  // #58: the owner can now open held and rejected listings on the item page.
+  it("links every listing, whatever its state, to its item page", async () => {
     listMyListingsMock.mockResolvedValue([
       mine({ id: "clx0item00000pen", state: "awaiting_review" }),
       mine({ id: "clx0item0000live", state: "live" }),
@@ -207,7 +208,11 @@ describe("MyListingsContent listings", () => {
     const html = await renderFor({ communityId: COMMUNITY_ID });
     const itemLinks = [...html.matchAll(/href="([^"]*\/items\/[^"]*)"/g)].map((match) => match[1]);
 
-    expect(itemLinks).toStrictEqual([`/c/${COMMUNITY_ID}/items/clx0item0000live`]);
+    expect(itemLinks).toStrictEqual([
+      `/c/${COMMUNITY_ID}/items/clx0item00000pen`,
+      `/c/${COMMUNITY_ID}/items/clx0item0000live`,
+      `/c/${COMMUNITY_ID}/items/clx0item00000rej`,
+    ]);
   });
 
   it("renders the title and the admin's note as text, not HTML", async () => {

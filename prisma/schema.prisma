@@ -73,6 +73,15 @@ enum NotificationType {
   LOAN_REQUEST_DECLINED
   /// US-6 AC2 (#12): the borrower's picked-up loan is due back tomorrow.
   LOAN_DUE_TOMORROW
+  /// US-4 AC3 (#10): a member of the community posted an open request.
+  OPEN_REQUEST_POSTED
+}
+
+/// An open request (US-4 #10) is OPEN until the requester closes it. Expiry
+/// is computed from `expiresAt`, not stored as a status.
+enum OpenRequestStatus {
+  OPEN
+  CLOSED
 }
 
 enum ReportStatus {
@@ -106,6 +115,7 @@ model User {
   reportsFiled    Report[]        @relation("ReportReporter")
   reportsAgainst  Report[]        @relation("ReportReportedUser")
   notifications   Notification[]
+  openRequests    OpenRequest[]
 }
 
 /// A sign-in method linked to a user (Auth.js, US-1). Users are found by
@@ -145,6 +155,7 @@ model Community {
   memberships   Membership[]
   items         Item[]
   notifications Notification[]
+  openRequests  OpenRequest[]
 }
 
 model Membership {
@@ -295,6 +306,31 @@ model Rating {
   @@index([rateeId])
 }
 
+/// A "wanted" post (US-4 #10): what a member needs when search found nothing.
+/// Visible to members of its community only. `communityId` and `requesterId`
+/// come from the session and the database, never from the form.
+model OpenRequest {
+  id          String            @id @default(cuid())
+  communityId String
+  requesterId String
+  /// 1–500 characters after trimming (Zod).
+  description String
+  /// Optional inclusive date range.
+  startDate   DateTime?         @db.Date
+  endDate     DateTime?         @db.Date
+  status      OpenRequestStatus @default(OPEN)
+  /// The day after `endDate`, or 14 days after posting without dates.
+  expiresAt   DateTime
+  createdAt   DateTime          @default(now())
+
+  community     Community      @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  requester     User           @relation(fields: [requesterId], references: [id], onDelete: Cascade)
+  notifications Notification[]
+
+  @@index([communityId, status, expiresAt])
+  @@index([requesterId])
+}
+
 /// A report about an item or a user, reviewed by a community admin.
 model Report {
   id             String       @id @default(cuid())
@@ -328,6 +364,8 @@ model Notification {
   borrowRequestId String?
   /// The loan a LOAN_DUE_TOMORROW reminder is about (US-6 #12).
   loanId          String?
+  /// The open request an OPEN_REQUEST_POSTED notice is about (US-4 #10).
+  openRequestId   String?
   createdAt       DateTime         @default(now())
   readAt          DateTime?
 
@@ -336,6 +374,7 @@ model Notification {
   item          Item?          @relation(fields: [itemId], references: [id], onDelete: Cascade)
   borrowRequest BorrowRequest? @relation(fields: [borrowRequestId], references: [id], onDelete: Cascade)
   loan          Loan?          @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  openRequest   OpenRequest?   @relation(fields: [openRequestId], references: [id], onDelete: Cascade)
 
   /// At most one notification of each type per loan, so a repeated or
   /// concurrent reminder run can't send a duplicate. Rows without a loan
@@ -344,4 +383,5 @@ model Notification {
   @@index([userId, readAt, createdAt])
   @@index([itemId])
   @@index([borrowRequestId])
+  @@index([openRequestId])
 }
