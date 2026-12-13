@@ -116,12 +116,12 @@ Rules:
 | **ItemPhoto** | A Cloudinary photo of an item | `id`, `itemId`, `cloudinaryPublicId`, `url`, `width`, `height`, `altText`, `position` | index(`itemId`) |
 | **Availability** | A lender-blocked date range | `id`, `itemId`, `startDate`, `endDate` (calendar dates, inclusive), `note?` | index(`itemId`, `startDate`) |
 | **Loan** | A request and its lifecycle | `id`, `itemId`, `borrowerId`, `lenderId` (copied from item owner at request time), `communityId`, `startDate`, `endDate`, `status` (`REQUESTED` \| `APPROVED` \| `PICKED_UP` \| `RETURNED` \| `DECLINED` \| `CANCELLED`), timestamps for each transition, `pickupLat?`, `pickupLng?` (US-10, private) | index(`itemId`, `status`). App-enforced: `borrowerId ≠ lenderId`, `startDate ≤ endDate`. |
-| **BorrowRequest** | An open "wanted" post (US-4). Creating one triggers a notification to community lenders | `id`, `communityId`, `requesterId`, `description`, `startDate?`, `endDate?`, `status` (`OPEN` \| `FULFILLED` \| `CLOSED`), `expiresAt?` | index(`communityId`, `status`) |
+| **OpenRequest** | An open "wanted" post (US-4, #10). Creating one notifies every other member of the community. (Named `OpenRequest` because `BorrowRequest` is US-5's per-item request.) | `id`, `communityId`, `requesterId`, `description` (1–500 chars), `startDate?`, `endDate?` (`@db.Date`), `status` (`OPEN` \| `CLOSED`), `expiresAt`, `createdAt` | index(`communityId`, `status`, `expiresAt`). Expiry is computed from `expiresAt`, not stored as a status |
 | **Rating** | A post-return rating | `id`, `loanId`, `raterId`, `rateeId`, `score`, `comment?`, `createdAt` | unique(`loanId`, `raterId`) |
 | **Report** | A member report and its decision log | `id`, `communityId`, `itemId?`, `reportedUserId?`, `reporterId`, `reason`, `status` (`OPEN` \| `APPROVED` \| `REMOVED` \| `DISMISSED`), `resolvedById?`, `resolvedAt?`, `resolutionNote?` | index(`communityId`, `status`) |
 | **Conversation** | One chat per loan | `id`, `loanId`, `borrowerLastReadAt?`, `lenderLastReadAt?` | unique(`loanId`) |
 | **Message** | A chat message | `id`, `conversationId`, `senderId`, `body` (1–1,000 chars), `createdAt` | index(`conversationId`, `createdAt`) |
-| **Notification** | An in-app notice for one user (added 2026-12-08, #57; see §11a) | `id`, `userId` (recipient), `communityId`, `type` (`LISTING_SUBMITTED` \| `LISTING_APPROVED` \| `LISTING_REJECTED`), `itemId?`, `createdAt`, `readAt?`. Points at the record it's about instead of copying content | index(`userId`, `readAt`, `createdAt`), index(`itemId`). All relations `onDelete: Cascade` |
+| **Notification** | An in-app notice for one user (added 2026-12-08, #57; see §11a) | `id`, `userId` (recipient), `communityId`, `type` (`LISTING_SUBMITTED` \| `LISTING_APPROVED` \| `LISTING_REJECTED` \| `LOAN_REQUEST_DECLINED` \| `LOAN_DUE_TOMORROW` \| `OPEN_REQUEST_POSTED`), `itemId?`, `borrowRequestId?`, `loanId?`, `openRequestId?` (US-4), `createdAt`, `readAt?`. Points at the record it's about instead of copying content | index(`userId`, `readAt`, `createdAt`), index(`itemId`). All relations `onDelete: Cascade` |
 
 ### Relationships
 
@@ -131,7 +131,7 @@ Community 1─* Item 1─* ItemPhoto
 Item 1─* Availability
 Item 1─* Loan *─1 User (borrower)        Loan 1─1 Conversation 1─* Message
 Loan 1─* Rating (at most one per rater)
-Community 1─* BorrowRequest, Report
+Community 1─* OpenRequest, Report
 User 1─* Notification *─1 Community      Notification *─0..1 Item
 ```
 
@@ -211,9 +211,19 @@ The states and transitions are confirmed (`docs/PRD.md` US-6). The actor for eac
 
 ## 9. AI features
 
-The app makes no AI calls. The Claude API, the Anthropic SDK and `src/server/ai/` were removed on 2026-12-06 (US-2, #7). Photo-to-listing (formerly §9.1) is gone, and listing safety (§9.3) is now human review. §9.2 and §9.4 describe the earlier plan and need a team decision (D18). Any AI feature that comes back follows `docs/security.md` §10.
+The app makes no AI calls. The Claude API, the Anthropic SDK and `src/server/ai/` were removed on 2026-12-06 (US-2, #7). Photo-to-listing (formerly §9.1) is gone, and listing safety (§9.3) is now human review. US-4 matching (§9.2) was decided without AI on 2026-12-12 (D18). §9.4 describes the earlier plan and still needs a team decision. Any AI feature that comes back follows `docs/security.md` §10.
 
 ### 9.2 Natural-language matching (US-4): retrieval first, then ranking
+
+> **Decided 2026-12-12 (D18, #10): no AI.** Plain-words search uses keywords plus a small hand-written synonym table, and builds each reason line from what matched. Plan: `docs/design/US4PLAN.md`. The steps below are the earlier Claude design, kept for reference:
+>
+> 1. Parse terms and dates from the text (`src/server/domain/search/`).
+> 2. Widen the terms with the synonym table.
+> 3. Retrieve with Prisma, scoped to the community and membership, published, not the borrower's own, and free for the dates (§7).
+> 4. Rank (title > description > category, then newest), at most 20.
+> 5. Build a plain-text reason per match.
+>
+> With no match, the borrower can post an `OpenRequest`, and every other member of that community is notified in the same transaction (§11a).
 
 Confirmed: database retrieval and availability filtering happen before Claude ranks and explains, and lenders are notified about open requests. The step details are proposed.
 
@@ -314,6 +324,6 @@ Decided 2026-12-08 (D16): **in-app only.** No email provider or other new depend
 | D15 | Module layout (§3) | Proposal above | Team |
 | D16 | Notification delivery (US-4 open requests, US-6 reminders, US-8 moderation outcomes) | **Decided 2026-12-08 (#57):** in-app only, stored as `Notification` rows (§4, §11a). No email | Aarushi (#57) |
 | D17 | Owners for Sprint 2–3 stories and the Borrow Match agent | Not assigned | Team |
-| D18 | US-4 matching (§9.2) and the Borrow Match agent (§9.4) | ⚠ Needs team decision: Claude API removed (2026-12-06, US-2 #7). Both depend on it | Team |
+| D18 | US-4 matching (§9.2) and the Borrow Match agent (§9.4) | **US-4 decided 2026-12-12 (#10):** keywords + hand-written synonyms, no AI. Open requests notify every member of the community except the requester, and expire the day after their end date (or 14 days after posting without dates); the requester can close them. ⚠ The Borrow Match agent still needs a team decision | Aarushi (#10) + team |
 
 When a decision is made, update this table and the relevant section rather than leaving the proposal text in place.
