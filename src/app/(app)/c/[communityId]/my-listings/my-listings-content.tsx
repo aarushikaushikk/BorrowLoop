@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import type { ReactElement } from "react";
 import { communityPathFor, itemPathFor } from "@/lib/auth/routes";
 import { REVIEW_REASON_LABELS } from "@/lib/items/review-reasons";
+import { moderationReasonLabel } from "@/lib/moderation/labels";
 import { formatHours, hoursSince } from "@/lib/items/review-wait";
 import { getCommunityAccess } from "@/server/auth/community-access";
 import { listMyListings, type MyListing } from "@/server/dal/my-listings";
@@ -12,12 +13,14 @@ const STATE_LABELS: Record<MyListing["state"], string> = {
   awaiting_review: "Awaiting review",
   live: "Live",
   not_approved: "Not approved",
+  removed: "Removed by an admin",
 };
 
 const STATE_BADGE_CLASSES: Record<MyListing["state"], string> = {
   awaiting_review: "bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100",
   live: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200",
   not_approved: "bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-200",
+  removed: "bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-200",
 };
 
 const linkClass =
@@ -112,6 +115,13 @@ function MyListingCard({
       ) : null}
       {listing.state === "not_approved" && listing.reviewNote ? (
         <p className="whitespace-pre-line text-sm text-zinc-700 dark:text-zinc-300">{listing.reviewNote}</p>
+      ) : null}
+
+      {listing.state === "removed" && listing.removalReason ? (
+        <p className="text-sm text-zinc-700 dark:text-zinc-300">Reason: {moderationReasonLabel(listing.removalReason)}</p>
+      ) : null}
+      {listing.state === "removed" && listing.removalNote ? (
+        <p className="whitespace-pre-line text-sm text-zinc-700 dark:text-zinc-300">{listing.removalNote}</p>
       ) : null}
     </li>
   );

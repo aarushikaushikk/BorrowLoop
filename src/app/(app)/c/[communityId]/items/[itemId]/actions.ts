@@ -9,8 +9,10 @@ import {
   parseBlockedRange,
   type BlockedRangeField,
 } from "@/lib/validation/availability";
+import { reportInputSchema } from "@/lib/moderation/moderation";
 import { getCommunityAccess } from "@/server/auth/community-access";
 import { addBlockedRange, removeBlockedRange } from "@/server/dal/availability";
+import { createReport } from "@/server/dal/reports";
 
 /** The result shown by the lender's "Block dates" form. */
 export type AddBlockedRangeState =
@@ -129,4 +131,62 @@ export async function removeBlockedRangeAction(
 
   refresh();
   return { status: "removed" };
+}
+
+/** The result shown by the member's "Report this listing" form (US-8 AC1). */
+export type ReportListingState = { status: "idle" } | { status: "error"; message: string } | { status: "reported" };
+
+const REPORT_FAILED_MESSAGE = "We couldn't send your report. Refresh the page and try again.";
+const REPORT_INVALID_MESSAGE = "Choose a reason, and add a note of up to 500 characters (required for Other).";
+
+/**
+ * A member reports a live listing in their own community (US-8 AC1).
+ *
+ * Server Actions are public POST endpoints, so this checks everything itself:
+ * 1. Session and membership through the US-1 guard (`getCommunityAccess`,
+ *    level "member"), outside any try/catch so its sign-in redirect
+ *    propagates. Only `communityId` is read from the form for it.
+ * 2. `itemId`, `reason` and `note` are validated with Zod. The reporter, status
+ *    and community scope never come from the form.
+ * 3. The data layer scopes the listing to the authorized community, PUBLISHED
+ *    and not the reporter's own, so other communities' listings are not found.
+ * A repeat report shows the same success state, and every other failure one
+ * generic message, so nothing about other listings leaks.
+ */
+export async function reportListingAction(
+  _previousState: ReportListingState,
+  formData: FormData,
+): Promise<ReportListingState> {
+  const { user, access } = await getCommunityAccess({
+    params: { communityId: formData.get("communityId") },
+    level: "member",
+    callbackPath: COMMUNITIES_PATH,
+  });
+  if (access.decision !== "allow") {
+    return { status: "error", message: REPORT_FAILED_MESSAGE };
+  }
+
+  const itemId = itemIdSchema.safeParse(formData.get("itemId"));
+  if (!itemId.success) {
+    return { status: "error", message: REPORT_FAILED_MESSAGE };
+  }
+
+  const report = reportInputSchema.safeParse({ reason: formData.get("reason"), note: formData.get("note") });
+  if (!report.success) {
+    return { status: "error", message: REPORT_INVALID_MESSAGE };
+  }
+
+  try {
+    const result = await createReport(
+      { id: user.id },
+      { communityId: access.communityId, itemId: itemId.data, report: report.data },
+    );
+    if (result === "not_found") {
+      return { status: "error", message: REPORT_FAILED_MESSAGE };
+    }
+  } catch {
+    return { status: "error", message: REPORT_FAILED_MESSAGE };
+  }
+
+  return { status: "reported" };
 }

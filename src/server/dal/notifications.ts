@@ -44,6 +44,18 @@ export type NotificationView = NotificationBase &
         listing: { id: string; title: string };
         loan: { id: string; endDate: Date };
       }
+    | {
+        /** For a lender: an admin removed their listing after a report (US-8 AC5). Reason and note are the admin's. */
+        kind: "listing_removed";
+        listing: { id: string; title: string };
+        decision: { reason: string; note: string | null };
+      }
+    | {
+        /** For a lender: a report on their listing was dismissed; it stays live (US-8 AC5). */
+        kind: "listing_report_dismissed";
+        listing: { id: string; title: string };
+        decision: { reason: string; note: string | null };
+      }
   );
 
 /** How many notifications the page shows at most. */
@@ -95,6 +107,7 @@ export async function listNotifications(
       },
       borrowRequest: { select: { id: true, startDate: true, endDate: true } },
       loan: { select: { id: true, endDate: true } },
+      moderationDecision: { select: { reason: true, note: true } },
     },
   });
 
@@ -158,6 +171,23 @@ export async function listNotifications(
             kind: "loan_due_tomorrow",
             listing: { id: item.id, title: item.title },
             loan: { id: loan.id, endDate: loan.endDate },
+          },
+        ];
+      }
+      case NotificationType.LISTING_REMOVED:
+      case NotificationType.LISTING_REPORT_DISMISSED:
+      {
+        const { moderationDecision } = row;
+        if (!moderationDecision) {
+          return [];
+        }
+        const kind = row.type === NotificationType.LISTING_REMOVED ? "listing_removed" : "listing_report_dismissed";
+        return [
+          {
+            ...base,
+            kind,
+            listing: { id: item.id, title: item.title },
+            decision: { reason: moderationDecision.reason, note: moderationDecision.note },
           },
         ];
       }

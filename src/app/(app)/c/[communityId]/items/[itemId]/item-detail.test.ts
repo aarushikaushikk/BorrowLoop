@@ -37,6 +37,7 @@ vi.mock("next/navigation", () => ({ notFound: notFoundMock }));
 vi.mock("@/app/(app)/c/[communityId]/items/[itemId]/actions", () => ({
   addBlockedRangeAction: vi.fn(),
   removeBlockedRangeAction: vi.fn(),
+  reportListingAction: vi.fn(),
 }));
 // US-5 harness: the page also reads booking data and renders the request and
 // review controls. Mocked so these tests never reach a database client, with

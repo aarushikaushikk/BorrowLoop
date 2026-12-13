@@ -4,6 +4,7 @@ import type { ReactElement } from "react";
 import { MarkNotificationsRead } from "@/app/(app)/notifications/mark-notifications-read";
 import { NOTIFICATIONS_PATH } from "@/lib/auth/routes";
 import { formatDateRange, fromDbDate } from "@/lib/dates/calendar-date";
+import { moderationReasonLabel } from "@/lib/moderation/labels";
 import { REVIEW_REASON_LABELS } from "@/lib/items/review-reasons";
 import { formatHours, hoursSince } from "@/lib/items/review-wait";
 import { requireUser } from "@/server/auth/session";
@@ -135,6 +136,33 @@ function NotificationCard({ notification, now }: { notification: NotificationVie
           </p>
           <Link href={`/c/${community.id}/items/${notification.listing.id}`} className={linkClass}>
             View the item
+          </Link>
+        </>
+      ) : null}
+
+      {notification.kind === "listing_removed" || notification.kind === "listing_report_dismissed" ? (
+        <>
+          <p className="text-sm">
+            {notification.kind === "listing_removed" ? (
+              <>
+                An admin removed your listing <strong>{notification.listing.title}</strong> in {community.name} after a
+                report. It is no longer visible to members.
+              </>
+            ) : (
+              <>
+                A report on your listing <strong>{notification.listing.title}</strong> in {community.name} was
+                dismissed. It stays live.
+              </>
+            )}
+          </p>
+          <p className="text-sm text-zinc-700 dark:text-zinc-300">
+            Reason: {moderationReasonLabel(notification.decision.reason)}
+          </p>
+          {notification.decision.note ? (
+            <p className="whitespace-pre-line text-sm text-zinc-700 dark:text-zinc-300">{notification.decision.note}</p>
+          ) : null}
+          <Link href={`/c/${community.id}/my-listings`} className={linkClass}>
+            View My listings
           </Link>
         </>
       ) : null}

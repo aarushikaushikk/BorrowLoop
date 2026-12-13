@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import type { ReactElement } from "react";
 import { BlockedDatesForm } from "@/app/(app)/c/[communityId]/items/[itemId]/blocked-dates-form";
 import { RemoveBlockButton } from "@/app/(app)/c/[communityId]/items/[itemId]/remove-block-button";
+import { ReportListingForm } from "@/app/(app)/c/[communityId]/items/[itemId]/report-listing-form";
 import { RequestLoanForm } from "@/app/(app)/c/[communityId]/items/[itemId]/request-loan-form";
 import { ReviewRequestButtons } from "@/app/(app)/c/[communityId]/items/[itemId]/review-request-buttons";
 import { communityPathFor, itemPathFor } from "@/lib/auth/routes";
@@ -122,6 +123,12 @@ export async function ItemDetailContent({ params }: { params: Promise<unknown> }
               Your requests
             </h2>
             <MyRequestList requests={booking.myRequests} />
+          </section>
+          <section aria-labelledby="report-heading" className="flex flex-col gap-3">
+            <h2 id="report-heading" className="text-lg font-semibold">
+              Report this listing
+            </h2>
+            <ReportListingForm communityId={item.communityId} itemId={item.id} />
           </section>
         </>
       )}
