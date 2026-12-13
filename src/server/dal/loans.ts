@@ -43,6 +43,8 @@ type LoanViewState = Extract<LoanState, "APPROVED" | "PICKED_UP" | "RETURNED" | 
 /** One loan on the session user's "My loans" page. */
 export type MyLoan = {
   id: string;
+  /** The loan's request ID: the key of its chat thread (US-9), which spans request and loan. */
+  requestId: string;
   /** The session user's side of the loan. */
   role: LoanActor;
   state: LoanViewState;
@@ -112,7 +114,7 @@ async function lockParticipantLoan(tx: Tx, userId: string, input: { communityId:
 }
 
 /** Share-locks one user's membership in the community. */
-async function lockMembership(tx: Tx, userId: string, communityId: string): Promise<boolean> {
+export async function lockMembership(tx: Tx, userId: string, communityId: string): Promise<boolean> {
   const rows = idRowsSchema.parse(
     await tx.$queryRaw(Prisma.sql`
       SELECT m."id"
@@ -304,6 +306,7 @@ export async function listMyLoans(
     orderBy: [{ startDate: "desc" }, { id: "asc" }],
     select: {
       id: true,
+      requestId: true,
       status: true,
       lenderId: true,
       borrowerId: true,
@@ -322,6 +325,7 @@ export async function listMyLoans(
     const state = STATE_OF_STATUS[row.status];
     return {
       id: row.id,
+      requestId: row.requestId,
       role,
       state,
       item: { id: row.item.id, title: row.item.title },

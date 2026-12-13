@@ -7,7 +7,7 @@ import { BlockedDatesForm } from "@/app/(app)/c/[communityId]/items/[itemId]/blo
 import { RemoveBlockButton } from "@/app/(app)/c/[communityId]/items/[itemId]/remove-block-button";
 import { RequestLoanForm } from "@/app/(app)/c/[communityId]/items/[itemId]/request-loan-form";
 import { ReviewRequestButtons } from "@/app/(app)/c/[communityId]/items/[itemId]/review-request-buttons";
-import { communityPathFor, itemPathFor } from "@/lib/auth/routes";
+import { chatPathFor, communityPathFor, itemPathFor } from "@/lib/auth/routes";
 import { formatDateRange, todayUtc } from "@/lib/dates/calendar-date";
 import { ITEM_CATEGORY_LABELS, ITEM_CONDITION_LABELS } from "@/lib/items/labels";
 import { REVIEW_REASON_LABELS } from "@/lib/items/review-reasons";
@@ -178,7 +178,7 @@ function AvailabilitySections({
             <h2 id="my-requests-heading" className="text-lg font-semibold">
               Your requests
             </h2>
-            <MyRequestList requests={booking.myRequests} />
+            <MyRequestList communityId={item.communityId} requests={booking.myRequests} />
           </section>
         </>
       )}
@@ -291,6 +291,9 @@ function BookedList({ reserved }: { reserved: ItemBookingView["reserved"] }): Re
   );
 }
 
+const chatLinkClass =
+  "text-sm font-medium text-emerald-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:text-emerald-400";
+
 /** The owner's pending requests: dates, the borrower's display name, and Approve/Decline. */
 function PendingRequestList({
   communityId,
@@ -313,7 +316,12 @@ function PendingRequestList({
               <span className="text-sm font-medium">{rangeLabel}</span>
               <span className="text-sm text-zinc-600 dark:text-zinc-400">{borrower}</span>
             </div>
-            <ReviewRequestButtons communityId={communityId} requestId={request.id} requestLabel={`${rangeLabel} from ${borrower}`} />
+            <div className="flex flex-col items-end gap-2">
+              <ReviewRequestButtons communityId={communityId} requestId={request.id} requestLabel={`${rangeLabel} from ${borrower}`} />
+              <Link href={chatPathFor(communityId, request.id)} className={chatLinkClass}>
+                Message {borrower}
+              </Link>
+            </div>
           </li>
         );
       })}
@@ -322,7 +330,13 @@ function PendingRequestList({
 }
 
 /** The signed-in borrower's own requests for this item, with their statuses. */
-function MyRequestList({ requests }: { requests: ItemBookingView["myRequests"] }): ReactElement {
+function MyRequestList({
+  communityId,
+  requests,
+}: {
+  communityId: string;
+  requests: ItemBookingView["myRequests"];
+}): ReactElement {
   if (requests.length === 0) {
     return <p className="text-sm text-zinc-600 dark:text-zinc-400">You haven&apos;t requested this item yet.</p>;
   }
@@ -331,7 +345,10 @@ function MyRequestList({ requests }: { requests: ItemBookingView["myRequests"] }
       {requests.map((request) => (
         <li key={request.id} className="flex items-center justify-between gap-4 px-4 py-3 text-sm">
           <span className="font-medium">{formatDateRange(request.startDate, request.endDate)}</span>{" "}
-          <span className="text-zinc-600 dark:text-zinc-400">{STATUS_LABELS[request.status]}</span>
+          <span className="text-zinc-600 dark:text-zinc-400">{STATUS_LABELS[request.status]}</span>{" "}
+          <Link href={chatPathFor(communityId, request.id)} className={chatLinkClass}>
+            Message the lender
+          </Link>
         </li>
       ))}
     </ul>

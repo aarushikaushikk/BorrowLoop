@@ -116,6 +116,8 @@ model User {
   reportsAgainst  Report[]        @relation("ReportReportedUser")
   notifications   Notification[]
   openRequests    OpenRequest[]
+  messagesSent    Message[]
+  chatReads       ConversationRead[]
 }
 
 /// A sign-in method linked to a user (Auth.js, US-1). Users are found by
@@ -256,6 +258,8 @@ model BorrowRequest {
   borrower      User           @relation(fields: [borrowerId], references: [id], onDelete: Cascade)
   loan          Loan?
   notifications Notification[]
+  messages      Message[]
+  chatReads     ConversationRead[]
 
   @@index([itemId, status])
   @@index([borrowerId])
@@ -384,4 +388,38 @@ model Notification {
   @@index([itemId])
   @@index([borrowRequestId])
   @@index([openRequestId])
+}
+
+/// A chat message about a borrow request (US-9 #22). The conversation is keyed
+/// by the request, which exists from the first "Requested" state and becomes
+/// the loan's request on approval, so one thread covers the whole lifecycle.
+/// `senderId` comes from the session, never from the client. Body is 1–1,000
+/// characters after trimming (Zod) and is always rendered as plain text.
+model Message {
+  id        String   @id @default(cuid())
+  requestId String
+  senderId  String
+  body      String
+  createdAt DateTime @default(now())
+
+  request BorrowRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  sender  User          @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([requestId, createdAt, id])
+  @@index([senderId])
+}
+
+/// How far one participant has read a request's conversation (US-9 AC6). One
+/// row per participant; a user only ever writes their own row.
+model ConversationRead {
+  id         String   @id @default(cuid())
+  requestId  String
+  userId     String
+  lastReadAt DateTime
+
+  request BorrowRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([requestId, userId])
+  @@index([userId])
 }

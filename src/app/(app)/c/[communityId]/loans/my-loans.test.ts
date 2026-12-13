@@ -31,6 +31,10 @@ const { getCommunityAccessMock, listMyLoansMock, getTrustScoresMock, notFoundMoc
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/auth/community-access", () => ({ getCommunityAccess: getCommunityAccessMock }));
 vi.mock("@/server/dal/loans", () => ({ listMyLoans: listMyLoansMock }));
+const { getUnreadCountsMock } = vi.hoisted(() => ({
+  getUnreadCountsMock: vi.fn<(user: { id: string }, communityId: string, requestIds: string[]) => Promise<Map<string, number>>>(),
+}));
+vi.mock("@/server/dal/messages", () => ({ getUnreadCounts: getUnreadCountsMock }));
 vi.mock("@/server/dal/ratings", () => ({ getTrustScores: getTrustScoresMock }));
 vi.mock("next/navigation", () => ({ notFound: notFoundMock }));
 // The client button, replaced by a marker that shows which action it offers.
@@ -58,6 +62,7 @@ const ALLOW = { decision: "allow", communityId: AUTHORIZED_COMMUNITY_ID } as con
 function loan(overrides: Partial<MyLoan> = {}): MyLoan {
   return {
     id: "clx0loan000000001",
+    requestId: "clx0request00001",
     role: "lender",
     state: "APPROVED",
     item: { id: "clx0item00000001", title: "Cordless drill" },
@@ -89,6 +94,7 @@ function actionsIn(html: string): string[] {
 }
 
 beforeEach(() => {
+  getUnreadCountsMock.mockResolvedValue(new Map());
   getCommunityAccessMock.mockReset();
   listMyLoansMock.mockReset();
   getTrustScoresMock.mockReset();
@@ -325,5 +331,36 @@ describe("MyLoansContent trust score (US-7 AC2)", () => {
     await render();
 
     expect(getTrustScoresMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("MyLoansContent chat entry (US-9 AC1, AC6)", () => {
+  beforeEach(() => {
+    getCommunityAccessMock.mockResolvedValue({ user: SESSION_USER, access: ALLOW });
+    getTrustScoresMock.mockResolvedValue(new Map());
+  });
+
+  it("links each loan to its request's chat thread, in the authorized community", async () => {
+    listMyLoansMock.mockResolvedValue([loan()]);
+
+    const html = await render();
+
+    expect(html).toContain(`href="/c/${AUTHORIZED_COMMUNITY_ID}/requests/clx0request00001/chat"`);
+  });
+
+  it("shows the unread count the data layer returns for the loan's request, for this user", async () => {
+    listMyLoansMock.mockResolvedValue([loan()]);
+    getUnreadCountsMock.mockResolvedValue(new Map([["clx0request00001", 3]]));
+
+    const html = await render();
+
+    expect(html).toContain("3 unread");
+    expect(getUnreadCountsMock).toHaveBeenCalledWith({ id: SESSION_USER.id }, AUTHORIZED_COMMUNITY_ID, ["clx0request00001"]);
+  });
+
+  it("shows no unread badge when nothing is unread", async () => {
+    listMyLoansMock.mockResolvedValue([loan()]);
+
+    expect(await render()).not.toContain("unread");
   });
 });

@@ -2,11 +2,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import type { ReactElement } from "react";
+import { ChatLink } from "@/app/(app)/c/[communityId]/loans/chat-link";
 import { LoanActionButton } from "@/app/(app)/c/[communityId]/loans/loan-action-button";
 import { RateLoanForm } from "@/app/(app)/c/[communityId]/loans/rate-loan-form";
 import { communityPathFor } from "@/lib/auth/routes";
 import { formatDateRange, fromDbDate } from "@/lib/dates/calendar-date";
 import { getCommunityAccess } from "@/server/auth/community-access";
+import { getUnreadCounts } from "@/server/dal/messages";
 import { listMyLoans, type LoanTransitionAction, type MyLoan } from "@/server/dal/loans";
 import { getTrustScores } from "@/server/dal/ratings";
 import { decideLoanTransition } from "@/server/domain/loan-lifecycle";
@@ -72,6 +74,12 @@ export async function MyLoansContent({ params }: { params: Promise<unknown> }): 
         )
       : new Map<string, TrustScore>();
 
+  const unreadCounts = await getUnreadCounts(
+    { id: user.id },
+    access.communityId,
+    loans.map((loan) => loan.requestId),
+  );
+
   return (
     <div className="flex flex-col gap-6">
       <header>
@@ -90,6 +98,7 @@ export async function MyLoansContent({ params }: { params: Promise<unknown> }): 
               communityId={access.communityId}
               loan={loan}
               trustScore={trustScores.get(loan.otherPartyId)}
+              unread={unreadCounts.get(loan.requestId) ?? 0}
             />
           ))}
         </ul>
@@ -110,10 +119,12 @@ function MyLoanCard({
   communityId,
   loan,
   trustScore,
+  unread,
 }: {
   communityId: string;
   loan: MyLoan;
   trustScore: TrustScore | undefined;
+  unread: number;
 }): ReactElement {
   const otherParty = loan.otherPartyName ?? "a member";
   const actions = ACTIONS.filter(
@@ -140,6 +151,9 @@ function MyLoanCard({
         {formatDateRange(fromDbDate(loan.startDate), fromDbDate(loan.endDate))}
       </p>
       <p className="text-sm text-zinc-600 dark:text-zinc-400">{trustScoreLabel(trustScore)}</p>
+      <div>
+        <ChatLink communityId={communityId} requestId={loan.requestId} unread={unread} itemTitle={loan.item.title} />
+      </div>
       {actions.length > 0 ? (
         <div className="flex flex-wrap gap-2">
           {actions.map((action) => (
