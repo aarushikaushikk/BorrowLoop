@@ -91,7 +91,7 @@ New page `/c/[communityId]/my-listings` (member level; the proxy already classif
 - **Awaiting review:** "Submitted 5 hours ago". No overdue warning to the lender.
 - **Live:** links to the normal item page.
 - **Not approved:** reason label and the admin's note (plain text).
-- Held and rejected listings aren't linked to the item page (that's #58).
+- Held and rejected listings aren't linked to the item page (that's #58). *Update 2026-12-09: #58 links every listing on "My listings" to the item page, where the owner sees held listings with a banner and date controls, and rejected ones read-only.*
 - Order: newest `submittedAt` first (builder may group by state).
 
 ### 5.5 Visibility (unchanged, confirmed)
