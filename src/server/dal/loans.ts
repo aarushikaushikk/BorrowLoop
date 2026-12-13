@@ -49,6 +49,10 @@ export type MyLoan = {
   item: { id: string; title: string };
   /** The other participant's display name (never an email). */
   otherPartyName: string | null;
+  /** The other participant's user ID, for looking up their trust score on the server. Never rendered. */
+  otherPartyId: string;
+  /** The score the session user gave this loan (US-7), or null if they haven't rated it. */
+  myRating: number | null;
   startDate: Date;
   endDate: Date;
   overdue: boolean;
@@ -65,6 +69,11 @@ export const RESERVING_LOAN_STATUSES: readonly LoanStatus[] = [
 ];
 
 type Tx = Prisma.TransactionClient;
+
+/** The lifecycle state of a stored loan status. */
+export function loanStateOfStatus(status: LoanStatus): LoanViewState {
+  return STATE_OF_STATUS[status];
+}
 
 const STATE_OF_STATUS: Record<LoanStatus, LoanViewState> = {
   ACTIVE: "APPROVED",
@@ -277,7 +286,8 @@ export async function listMyPendingRequests(
  *
  * Scoped in the query: only loans `user` takes part in, whose item is in
  * `communityId`, while `user` is a member of that community. The other
- * participant appears by display name only. `overdue` is computed for `now`,
+ * participant appears by display name only (their ID is for server-side
+ * lookups). `myRating` is the session user's own score, if any. `overdue` is computed for `now`,
  * the same for both sides.
  */
 export async function listMyLoans(
@@ -296,11 +306,14 @@ export async function listMyLoans(
       id: true,
       status: true,
       lenderId: true,
+      borrowerId: true,
       startDate: true,
       endDate: true,
       item: { select: { id: true, title: true } },
       lender: { select: { name: true } },
       borrower: { select: { name: true } },
+      // Only the session user's own rating; never the other participant's.
+      ratings: { where: { raterId: user.id }, select: { score: true }, take: 1 },
     },
   });
 
@@ -313,6 +326,8 @@ export async function listMyLoans(
       state,
       item: { id: row.item.id, title: row.item.title },
       otherPartyName: role === "lender" ? row.borrower.name : row.lender.name,
+      otherPartyId: role === "lender" ? row.borrowerId : row.lenderId,
+      myRating: row.ratings[0]?.score ?? null,
       startDate: row.startDate,
       endDate: row.endDate,
       overdue: isOverdue({ state, endDate: row.endDate }, now),

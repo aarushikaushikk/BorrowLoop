@@ -4,8 +4,10 @@ import { refresh } from "next/cache";
 import { COMMUNITIES_PATH } from "@/lib/auth/routes";
 import { parseLoanActionInput } from "@/lib/validation/loan";
 import { parseReviewLoanRequest } from "@/lib/validation/loan-request";
+import { parseRateLoanInput } from "@/lib/validation/rating";
 import { getCommunityAccess } from "@/server/auth/community-access";
 import { cancelLoanRequest, transitionLoan, type LoanTransitionAction } from "@/server/dal/loans";
+import { rateLoan } from "@/server/dal/ratings";
 
 /** The result shown by a loan's pickup, return or cancel button. */
 export type LoanActionState = { status: "idle" } | { status: "error"; message: string } | { status: "done" };
@@ -19,6 +21,13 @@ const CANCEL_REQUEST_FAILED: LoanActionState = {
   status: "error",
   message: "We couldn't cancel that request. Refresh the page and try again.",
 };
+
+const RATE_LOAN_FAILED: LoanActionState = {
+  status: "error",
+  message: "We couldn't save your rating. Refresh the page and try again.",
+};
+
+const ALREADY_RATED: LoanActionState = { status: "error", message: "You've already rated this loan." };
 
 /**
  * The submitted fields other than the community ID, which the guard reads, and
@@ -123,4 +132,45 @@ export async function cancelRequestAction(_previousState: LoanActionState, formD
 /** The borrower cancels an approved loan, freeing its dates. */
 export async function cancelLoanAction(_previousState: LoanActionState, formData: FormData): Promise<LoanActionState> {
   return runLoanAction("cancel", formData);
+}
+
+/**
+ * A participant rates the other person on a returned loan (US-7 #20 AC1).
+ * The same checks as the loan actions: the guard first (its redirect
+ * propagates), then exactly a valid `loanId` and a 1–5 `score`, then the data
+ * layer checks participation, membership and the loan's state, and the
+ * database refuses a second rating. The rater and the person rated come from
+ * the session and the loan, never from the form. Only a repeat rating gets its
+ * own message; every other failure gets one generic message.
+ */
+export async function rateLoanAction(_previousState: LoanActionState, formData: FormData): Promise<LoanActionState> {
+  const { user, access } = await getCommunityAccess({
+    params: { communityId: formData.get("communityId") },
+    level: "member",
+    callbackPath: COMMUNITIES_PATH,
+  });
+  if (access.decision !== "allow") {
+    return RATE_LOAN_FAILED;
+  }
+
+  const input = parseRateLoanInput(submittedFields(formData));
+  if (!input) {
+    return RATE_LOAN_FAILED;
+  }
+
+  let result: Awaited<ReturnType<typeof rateLoan>>;
+  try {
+    result = await rateLoan({ id: user.id }, { communityId: access.communityId, ...input });
+  } catch {
+    return RATE_LOAN_FAILED;
+  }
+  if (result === "already_rated") {
+    return ALREADY_RATED;
+  }
+  if (result !== "ok") {
+    return RATE_LOAN_FAILED;
+  }
+
+  refresh();
+  return { status: "done" };
 }

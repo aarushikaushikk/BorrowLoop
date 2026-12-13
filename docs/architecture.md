@@ -117,7 +117,7 @@ Rules:
 | **Availability** | A lender-blocked date range | `id`, `itemId`, `startDate`, `endDate` (calendar dates, inclusive), `note?` | index(`itemId`, `startDate`) |
 | **Loan** | A request and its lifecycle | `id`, `itemId`, `borrowerId`, `lenderId` (copied from item owner at request time), `communityId`, `startDate`, `endDate`, `status` (`REQUESTED` \| `APPROVED` \| `PICKED_UP` \| `RETURNED` \| `DECLINED` \| `CANCELLED`), timestamps for each transition, `pickupLat?`, `pickupLng?` (US-10, private) | index(`itemId`, `status`). App-enforced: `borrowerId ≠ lenderId`, `startDate ≤ endDate`. |
 | **OpenRequest** | An open "wanted" post (US-4, #10). Creating one notifies every other member of the community. (Named `OpenRequest` because `BorrowRequest` is US-5's per-item request.) | `id`, `communityId`, `requesterId`, `description` (1–500 chars), `startDate?`, `endDate?` (`@db.Date`), `status` (`OPEN` \| `CLOSED`), `expiresAt`, `createdAt` | index(`communityId`, `status`, `expiresAt`). Expiry is computed from `expiresAt`, not stored as a status |
-| **Rating** | A post-return rating | `id`, `loanId`, `raterId`, `rateeId`, `score`, `comment?`, `createdAt` | unique(`loanId`, `raterId`) |
+| **Rating** | A post-return rating (US-7 #20: both participants rate each other once, 1–5; `comment` unused in v1) | `id`, `loanId`, `raterId`, `rateeId`, `score`, `comment?`, `createdAt` | unique(`loanId`, `raterId`), index(`rateeId`). Trust score = mean per community, shown at ≥ 3 ratings (`src/server/dal/ratings.ts`) |
 | **Report** | A member report and its decision log | `id`, `communityId`, `itemId?`, `reportedUserId?`, `reporterId`, `reason`, `status` (`OPEN` \| `APPROVED` \| `REMOVED` \| `DISMISSED`), `resolvedById?`, `resolvedAt?`, `resolutionNote?` | index(`communityId`, `status`) |
 | **Conversation** | One chat per loan | `id`, `loanId`, `borrowerLastReadAt?`, `lenderLastReadAt?` | unique(`loanId`) |
 | **Message** | A chat message | `id`, `conversationId`, `senderId`, `body` (1–1,000 chars), `createdAt` | index(`conversationId`, `createdAt`) |
@@ -316,7 +316,7 @@ Decided 2026-12-08 (D16): **in-app only.** No email provider or other new depend
 | D7 | Flagged-listing visibility and safety-check failure mode | **Decided 2026-12-06:** every new listing is hidden until an admin approves it; there is no AI safety check, so no failure mode (§9.3) | Team |
 | D8 | Chat delivery for ≤ 5 s | Polling (proposed) vs. realtime service | Team |
 | D9 | Reminder scheduling and channel | Undecided | Team |
-| D10 | Ratings direction, scale, trust score formula | Borrower → lender, 1–5, mean (proposed) | Team |
+| D10 | Ratings direction, scale, trust score formula | **Decided 2026-12-12 (#20):** both ways, once per participant per loan, 1–5 score only, final. Trust score = mean of ratings received in the viewed community, one decimal, shown at ≥ 3 | Team (#20) |
 | D11 | Map provider for US-10 | Undecided | Team |
 | D12 | shadcn/ui adoption | Undecided | Team |
 | D13 | Date and time-zone model | Calendar dates in community time zone (proposed) | Team |
