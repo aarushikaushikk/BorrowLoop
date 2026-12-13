@@ -6,7 +6,13 @@ import { createPrismaClient } from "../src/lib/prisma";
 
 vi.mock("server-only", () => ({}));
 
-import { addBlockedRange, getItemAvailability, removeBlockedRange } from "@/server/dal/availability";
+import {
+  addBlockedRange,
+  getItemAvailability,
+  removeBlockedRange,
+  type ItemAvailabilityView,
+} from "@/server/dal/availability";
+import { reviewListing } from "@/server/dal/listing-review";
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 
@@ -20,6 +26,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** A calendar date `offset` days from today (UTC). */
 function day(offset: number): string {
   return fromDbDate(new Date(toDbDate(todayUtc(new Date())).getTime() + offset * DAY_MS));
+}
+
+/** The blocks of a view that has them (live, awaiting review, or member); undefined otherwise. */
+function blocksOf(view: ItemAvailabilityView | null) {
+  return view && "blocks" in view ? view.blocks : undefined;
 }
 
 function range(startOffset: number, endOffset: number, note: string | null = null) {
@@ -148,7 +159,7 @@ describe.skipIf(!testDatabaseUrl)("availability (test database)", () => {
       const view = await getItemAvailability(viewer(), inAlpha(drill.id), day(0), getClient);
 
       expect(view).toMatchObject({ viewer: "member", blocks: [{ id, startDate: day(3), endDate: day(5) }] });
-      expect(view?.blocks[0]).not.toHaveProperty("note");
+      expect(blocksOf(view)?.[0]).not.toHaveProperty("note");
       expect(JSON.stringify(view)).not.toContain("Away");
       expect(JSON.stringify(view)).not.toContain(alice.id);
     });
@@ -162,7 +173,7 @@ describe.skipIf(!testDatabaseUrl)("availability (test database)", () => {
 
       const view = await getItemAvailability(alice, inAlpha(drill.id), day(0), getClient);
 
-      expect(view?.blocks).toMatchObject([{ startDate: "2400-02-28", endDate: "2400-02-29" }]);
+      expect(blocksOf(view)).toMatchObject([{ startDate: "2400-02-28", endDate: "2400-02-29" }]);
     });
 
     it("hides blocks that ended before today but keeps them in the database", async () => {
@@ -173,7 +184,7 @@ describe.skipIf(!testDatabaseUrl)("availability (test database)", () => {
       const view = await getItemAvailability(bob, inAlpha(drill.id), day(0), getClient);
 
       // Ending today is still current (inclusive).
-      expect(view?.blocks).toMatchObject([{ startDate: day(-2), endDate: day(0) }]);
+      expect(blocksOf(view)).toMatchObject([{ startDate: day(-2), endDate: day(0) }]);
       await expect(blockCount()).resolves.toBe(2);
     });
 
@@ -183,7 +194,7 @@ describe.skipIf(!testDatabaseUrl)("availability (test database)", () => {
 
       const view = await getItemAvailability(bob, inAlpha(drill.id), day(0), getClient);
 
-      expect(view?.blocks.map((block) => block.id)).toEqual([earlier, later]);
+      expect(blocksOf(view)?.map((block) => block.id)).toEqual([earlier, later]);
     });
 
     it.each([
@@ -343,6 +354,179 @@ describe.skipIf(!testDatabaseUrl)("availability (test database)", () => {
 
       expect(result).toBe("not_found");
       await expect(blockCount()).resolves.toBe(1);
+    });
+  });
+
+  // #58: the owner can open their own listing awaiting review (and block dates
+  // on it) or their own rejected listing (read-only). Nobody else can.
+  describe("listings awaiting review and rejected listings (#58)", () => {
+    let pending: Ref, rejected: Ref;
+
+    beforeEach(async () => {
+      const ownItem = (status: "PENDING_REVIEW" | "ARCHIVED", review: { reviewReason?: string; reviewNote?: string } = {}) =>
+        db.item.create({
+          data: {
+            ownerId: alice.id,
+            communityId: alpha.id,
+            title: `Camping tent (${status})`,
+            description: "Two-person tent.",
+            category: "TOOLS",
+            condition: "GOOD",
+            status,
+            submittedAt: new Date(),
+            ...review,
+          },
+          select: { id: true },
+        });
+      pending = await ownItem("PENDING_REVIEW");
+      rejected = await ownItem("ARCHIVED", { reviewReason: "OTHER", reviewNote: "Tent poles are missing." });
+      // Inserted out of order: the view returns position order.
+      await db.itemPhoto.createMany({
+        data: [
+          { itemId: pending.id, url: "https://res.cloudinary.com/demo/image/upload/side.jpg", publicId: `${RUN}-side`, position: 1 },
+          { itemId: pending.id, url: "https://res.cloudinary.com/demo/image/upload/cover.jpg", publicId: `${RUN}-cover`, width: 800, height: 600, position: 0 },
+        ],
+      });
+    });
+
+    const pendingBlockCount = () => db.availability.count({ where: { itemId: pending.id } });
+
+    it("gives the owner their listing awaiting review with its photos in order, current blocks and notes", async () => {
+      const result = await addBlockedRange(alice, { ...inAlpha(pending.id), range: range(2, 4, "Lent to a friend") }, getClient);
+      expect(result).not.toBe("not_found");
+
+      const view = await getItemAvailability(alice, inAlpha(pending.id), day(0), getClient);
+
+      expect(view).toMatchObject({
+        viewer: "owner",
+        listingState: "awaiting_review",
+        item: {
+          id: pending.id,
+          photos: [
+            { url: "https://res.cloudinary.com/demo/image/upload/cover.jpg", width: 800, height: 600 },
+            { url: "https://res.cloudinary.com/demo/image/upload/side.jpg", width: null, height: null },
+          ],
+        },
+        blocks: [{ startDate: day(2), endDate: day(4), note: "Lent to a friend" }],
+      });
+      // Display fields only: the Cloudinary publicId never leaves the data layer.
+      expect(JSON.stringify(view)).not.toContain(`${RUN}-cover`);
+    });
+
+    it("gives the owner their rejected listing read-only, with the reason and the admin's note", async () => {
+      const view = await getItemAvailability(alice, inAlpha(rejected.id), day(0), getClient);
+
+      expect(view).toMatchObject({
+        viewer: "owner",
+        listingState: "not_approved",
+        item: { id: rejected.id, photos: [] },
+        review: { reason: "OTHER", note: "Tent poles are missing." },
+      });
+      expect(view).not.toHaveProperty("blocks");
+    });
+
+    it("gives the owner of a live listing the live state", async () => {
+      await expect(getItemAvailability(alice, inAlpha(drill.id), day(0), getClient)).resolves.toMatchObject({
+        viewer: "owner",
+        listingState: "live",
+      });
+    });
+
+    it.each([
+      ["another member, for the listing awaiting review", () => bob, () => pending],
+      ["another member, for the rejected listing", () => bob, () => rejected],
+      ["a non-owner admin, for the listing awaiting review", () => dave, () => pending],
+      ["a non-owner admin, for the rejected listing", () => dave, () => rejected],
+      ["a member of another community only", () => carol, () => pending],
+    ])("returns null to %s", async (_label, viewer, item) => {
+      await expect(getItemAvailability(viewer(), inAlpha(item().id), day(0), getClient)).resolves.toBeNull();
+    });
+
+    it("returns null to the owner through another community's ID, and once their membership is removed", async () => {
+      await expect(
+        getItemAvailability(alice, { communityId: beta.id, itemId: pending.id }, day(0), getClient),
+      ).resolves.toBeNull();
+
+      await db.membership.delete({ where: { userId_communityId: { userId: alice.id, communityId: alpha.id } } });
+      await expect(getItemAvailability(alice, inAlpha(pending.id), day(0), getClient)).resolves.toBeNull();
+    });
+
+    it("lets the owner add and remove blocks on their listing awaiting review", async () => {
+      const added = await addBlockedRange(alice, { ...inAlpha(pending.id), range: range(1, 3) }, getClient);
+      if (added === "not_found") throw new Error("expected the owner to block dates on a listing awaiting review");
+      await expect(pendingBlockCount()).resolves.toBe(1);
+
+      await expect(
+        removeBlockedRange(alice, { communityId: alpha.id, availabilityId: added.id }, getClient),
+      ).resolves.toBe("removed");
+      await expect(pendingBlockCount()).resolves.toBe(0);
+    });
+
+    it.each([
+      ["another member", () => bob],
+      ["a non-owner admin", () => dave],
+      ["a member of another community only", () => carol],
+    ])("rejects %s adding or removing blocks on the listing awaiting review", async (_label, actor) => {
+      await expect(
+        addBlockedRange(actor(), { ...inAlpha(pending.id), range: range(1, 3) }, getClient),
+      ).resolves.toBe("not_found");
+
+      const { id } = await db.availability.create({
+        data: { itemId: pending.id, startDate: toDbDate(day(1)), endDate: toDbDate(day(2)) },
+        select: { id: true },
+      });
+      await expect(removeBlockedRange(actor(), { communityId: alpha.id, availabilityId: id }, getClient)).resolves.toBe(
+        "not_found",
+      );
+      await expect(pendingBlockCount()).resolves.toBe(1);
+    });
+
+    it("never blocks dates on a rejected listing, even for its owner", async () => {
+      await expect(
+        addBlockedRange(alice, { ...inAlpha(rejected.id), range: range(1, 3) }, getClient),
+      ).resolves.toBe("not_found");
+      await expect(db.availability.count({ where: { itemId: rejected.id } })).resolves.toBe(0);
+    });
+
+    it("never removes a block from a rejected listing, even for its owner", async () => {
+      const { id } = await db.availability.create({
+        data: { itemId: rejected.id, startDate: toDbDate(day(1)), endDate: toDbDate(day(2)) },
+        select: { id: true },
+      });
+
+      await expect(removeBlockedRange(alice, { communityId: alpha.id, availabilityId: id }, getClient)).resolves.toBe(
+        "not_found",
+      );
+      await expect(db.availability.count({ where: { itemId: rejected.id } })).resolves.toBe(1);
+    });
+
+    it("still rejects blocking dates on a draft", async () => {
+      await expect(addBlockedRange(alice, { ...inAlpha(draft.id), range: range(1, 3) }, getClient)).resolves.toBe(
+        "not_found",
+      );
+    });
+
+    it("waits for a concurrent rejection of the listing and then rejects the add", async () => {
+      const result = await whileRevocationIsPending(
+        (tx) => tx.item.update({ where: { id: pending.id }, data: { status: "ARCHIVED", reviewReason: "OTHER" } }),
+        () => addBlockedRange(alice, { ...inAlpha(pending.id), range: range(1, 2) }, getClient),
+      );
+
+      expect(result).toBe("not_found");
+      await expect(pendingBlockCount()).resolves.toBe(0);
+    });
+
+    it("shows blocks added while awaiting review to other members once an admin approves the listing", async () => {
+      await addBlockedRange(alice, { ...inAlpha(pending.id), range: range(5, 7, "Private") }, getClient);
+      await expect(getItemAvailability(bob, inAlpha(pending.id), day(0), getClient)).resolves.toBeNull();
+
+      await expect(
+        reviewListing(dave, { communityId: alpha.id, itemId: pending.id, decision: { decision: "approve" } }, getClient),
+      ).resolves.toBe("reviewed");
+
+      const view = await getItemAvailability(bob, inAlpha(pending.id), day(0), getClient);
+      expect(view).toMatchObject({ viewer: "member", blocks: [{ startDate: day(5), endDate: day(7) }] });
+      expect(JSON.stringify(view)).not.toContain("Private");
     });
   });
 });
