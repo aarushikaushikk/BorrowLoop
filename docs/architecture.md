@@ -284,6 +284,14 @@ Confirmed: participant-only access, 1–1,000 character messages, read-only chat
 - Unread count = messages from the other participant newer than the viewer's `lastReadAt`.
 - Message bodies render as plain text.
 
+### Implemented for #22 (2026-12-13)
+
+- **The conversation is keyed by the `BorrowRequest`**, not the `Loan`. A request exists while it's pending and stays the loan's request (`Loan.requestId`) after approval, so one thread covers the whole lifecycle. This replaces the proposed `Conversation` entity. Tables: `Message` (`requestId`, `senderId`, `body`, `createdAt`) and `ConversationRead` (`requestId`, `userId`, `lastReadAt`, unique per participant).
+- **Access:** the borrower or the item's owner, in the path's community, still a member. The check is in each query (`src/server/dal/messages.ts`). Community admins get no access. Every denial is the same 403 from the JSON endpoints.
+- **Delivery (D8):** polling, no new infrastructure. The client polls `GET /api/c/<communityId>/requests/<requestId>/messages?after=<id>` every 3 s, one request at a time (`src/lib/chat/poller.ts`).
+- **Read-only:** a declined or cancelled request, or a returned or cancelled loan. Posting locks the request and loan rows (`FOR SHARE`, parameterized `Prisma.sql`) and re-reads the state in the same transaction.
+- **Unread:** messages from the other participant newer than the caller's own `ConversationRead.lastReadAt`. The marker only moves forward and only to a message of that conversation.
+
 ## 11a. Notifications (#57)
 
 Decided 2026-12-08 (D16): **in-app only.** No email provider or other new dependency. Design: `docs/superpowers/specs/2026-12-08-notifications-design.md`.

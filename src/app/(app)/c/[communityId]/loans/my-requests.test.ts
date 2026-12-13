@@ -28,6 +28,10 @@ const { getCommunityAccessMock, listMyPendingRequestsMock, notFoundMock } = vi.h
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/auth/community-access", () => ({ getCommunityAccess: getCommunityAccessMock }));
 vi.mock("@/server/dal/loans", () => ({ listMyPendingRequests: listMyPendingRequestsMock }));
+const { getUnreadCountsMock } = vi.hoisted(() => ({
+  getUnreadCountsMock: vi.fn<(user: { id: string }, communityId: string, requestIds: string[]) => Promise<Map<string, number>>>(),
+}));
+vi.mock("@/server/dal/messages", () => ({ getUnreadCounts: getUnreadCountsMock }));
 vi.mock("next/navigation", () => ({ notFound: notFoundMock }));
 vi.mock("@/app/(app)/c/[communityId]/loans/cancel-request-button", () => ({
   CancelRequestButton: ({ requestId }: { requestId: string }) =>
@@ -66,6 +70,7 @@ function text(html: string): string {
 }
 
 beforeEach(() => {
+  getUnreadCountsMock.mockResolvedValue(new Map());
   getCommunityAccessMock.mockReset();
   listMyPendingRequestsMock.mockReset();
   notFoundMock.mockClear();
@@ -129,5 +134,18 @@ describe("MyRequestsContent", () => {
 
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;");
+  });
+});
+
+describe("MyRequestsContent chat entry (US-9 AC1, AC6)", () => {
+  it("links a pending request to its chat thread and shows its unread count", async () => {
+    listMyPendingRequestsMock.mockResolvedValue([pending()]);
+    getUnreadCountsMock.mockResolvedValue(new Map([["clx0request000001", 2]]));
+
+    const html = await render();
+
+    expect(html).toContain(`href="/c/${AUTHORIZED_COMMUNITY_ID}/requests/clx0request000001/chat"`);
+    expect(html).toContain("2 unread");
+    expect(getUnreadCountsMock).toHaveBeenCalledWith({ id: SESSION_USER.id }, AUTHORIZED_COMMUNITY_ID, ["clx0request000001"]);
   });
 });

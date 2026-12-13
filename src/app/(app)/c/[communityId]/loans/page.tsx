@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { CommunitySubpageLink } from "@/app/(app)/c/[communityId]/community-subpage-link";
+import { IncomingRequestsContent } from "@/app/(app)/c/[communityId]/loans/incoming-requests-content";
 import { MyLoansContent } from "@/app/(app)/c/[communityId]/loans/my-loans-content";
 import { MyRequestsContent } from "@/app/(app)/c/[communityId]/loans/my-requests-content";
 
@@ -26,6 +27,11 @@ export default function MyLoansPage({ params }: PageProps<"/c/[communityId]/loan
         }
       >
         <MyLoansContent params={params} />
+      </Suspense>
+
+      {/* Pending requests for the user's own items (chat before approval); renders nothing when there are none. */}
+      <Suspense fallback={null}>
+        <IncomingRequestsContent params={params} />
       </Suspense>
 
       {/* The borrower's pending requests; renders nothing when there are none. */}

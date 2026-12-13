@@ -2,11 +2,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import type { ReactElement } from "react";
+import { ChatLink } from "@/app/(app)/c/[communityId]/loans/chat-link";
 import { CancelRequestButton } from "@/app/(app)/c/[communityId]/loans/cancel-request-button";
 import { communityPathFor } from "@/lib/auth/routes";
 import { formatDateRange, fromDbDate } from "@/lib/dates/calendar-date";
 import { getCommunityAccess } from "@/server/auth/community-access";
 import { listMyPendingRequests } from "@/server/dal/loans";
+import { getUnreadCounts } from "@/server/dal/messages";
 
 const linkClass =
   "font-medium text-emerald-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:text-emerald-400";
@@ -37,6 +39,12 @@ export async function MyRequestsContent({ params }: { params: Promise<unknown> }
     return <></>;
   }
 
+  const unreadCounts = await getUnreadCounts(
+    { id: user.id },
+    access.communityId,
+    requests.map((request) => request.id),
+  );
+
   return (
     <section className="flex flex-col gap-3">
       <h2 className="text-xl font-semibold tracking-tight">Pending requests</h2>
@@ -54,7 +62,13 @@ export async function MyRequestsContent({ params }: { params: Promise<unknown> }
             <p className="text-sm text-zinc-600 dark:text-zinc-400">
               {formatDateRange(fromDbDate(request.startDate), fromDbDate(request.endDate))}
             </p>
-            <div>
+            <div className="flex flex-wrap items-center gap-4">
+              <ChatLink
+                communityId={access.communityId}
+                requestId={request.id}
+                unread={unreadCounts.get(request.id) ?? 0}
+                itemTitle={request.item.title}
+              />
               <CancelRequestButton
                 communityId={access.communityId}
                 requestId={request.id}
