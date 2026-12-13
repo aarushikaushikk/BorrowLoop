@@ -88,7 +88,15 @@ describe.skipIf(!testDatabaseUrl)("loans after approval (test database)", () => 
     });
     const item = (ownerId: string, communityId: string, title: string) =>
       db.item.create({
-        data: { ownerId, communityId, title, description: `${title} for testing`, category: "TOOLS", condition: "GOOD", status: "PUBLISHED" },
+        data: {
+          ownerId,
+          communityId,
+          title,
+          description: `${title} for testing`,
+          category: "TOOLS",
+          condition: "GOOD",
+          status: "PUBLISHED",
+        },
         select: { id: true },
       });
     [drill, ladder] = await Promise.all([item(lena.id, alpha.id, "Drill"), item(eve.id, beta.id, "Ladder")]);
@@ -314,12 +322,14 @@ describe.skipIf(!testDatabaseUrl)("loans after approval (test database)", () => 
         startDate: d("2030-06-10"),
         endDate: d("2030-06-12"),
         overdue: false,
+        // US-7 (#20): neither side has rated this (unreturned) loan.
+        myRating: null,
       };
       expect(await listMyLoans(lena, alpha.id, NOW, getClient)).toEqual([
-        { ...shared, role: "lender", otherPartyName: "Bob" },
+        { ...shared, role: "lender", otherPartyName: "Bob", otherPartyId: bob.id },
       ]);
       expect(await listMyLoans(bob, alpha.id, NOW, getClient)).toEqual([
-        { ...shared, role: "borrower", otherPartyName: "Lena" },
+        { ...shared, role: "borrower", otherPartyName: "Lena", otherPartyId: lena.id },
       ]);
     });
 
