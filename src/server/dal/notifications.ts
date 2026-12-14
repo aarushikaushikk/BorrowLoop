@@ -32,6 +32,29 @@ export type NotificationView = NotificationBase &
         kind: "listing_rejected";
         listing: { id: string; title: string; reason: ReviewReasonCode | null; note: string | null };
       }
+    | {
+        /** For a borrower: the lender declined this request (US-5 AC3); the dates stay open. */
+        kind: "loan_request_declined";
+        listing: { id: string; title: string };
+        request: { id: string; startDate: Date; endDate: Date };
+      }
+    | {
+        /** For a borrower: their picked-up loan is due back tomorrow (US-6 AC2). */
+        kind: "loan_due_tomorrow";
+        listing: { id: string; title: string };
+        loan: { id: string; endDate: Date };
+      }
+    | {
+        /** For a member: someone else in the community is looking for something (US-4 AC3). */
+        kind: "open_request_posted";
+        openRequest: {
+          id: string;
+          description: string;
+          requesterName: string | null;
+          startDate: Date | null;
+          endDate: Date | null;
+        };
+      }
   );
 
 /** How many notifications the page shows at most. */
@@ -50,7 +73,13 @@ function userScope(user: AuthenticatedUser) {
  *   was removed stops seeing that community's notifications.
  * - The content is joined in from the listing: its title, the lender's name
  *   (never an email), and for a rejection the final reason and note.
- * - A notification whose listing is gone is skipped.
+ * - A declined request shows the listing's title and the requested dates.
+ * - A due-tomorrow reminder (US-6 AC2) shows the item's title and the loan's
+ *   end date.
+ * - An open request notice (US-4 AC3) has no listing: it shows the request's
+ *   description, dates and the requester's name (never an email).
+ * - A notification whose listing (or, for a decline, request; for a reminder,
+ *   loan; for an open request notice, the request) is gone is skipped.
  */
 export async function listNotifications(
   user: AuthenticatedUser,
@@ -77,15 +106,40 @@ export async function listNotifications(
           owner: { select: { name: true } },
         },
       },
+      borrowRequest: { select: { id: true, startDate: true, endDate: true } },
+      loan: { select: { id: true, endDate: true } },
+      openRequest: {
+        select: { id: true, description: true, startDate: true, endDate: true, requester: { select: { name: true } } },
+      },
     },
   });
 
   return rows.flatMap((row): NotificationView[] => {
+    const base = { id: row.id, createdAt: row.createdAt, read: row.readAt !== null, community: row.community };
+    if (row.type === NotificationType.OPEN_REQUEST_POSTED) {
+      const { openRequest } = row;
+      if (!openRequest) {
+        return [];
+      }
+      return [
+        {
+          ...base,
+          kind: "open_request_posted",
+          openRequest: {
+            id: openRequest.id,
+            description: openRequest.description,
+            requesterName: openRequest.requester.name,
+            startDate: openRequest.startDate,
+            endDate: openRequest.endDate,
+          },
+        },
+      ];
+    }
+
     const { item } = row;
     if (!item) {
       return [];
     }
-    const base = { id: row.id, createdAt: row.createdAt, read: row.readAt !== null, community: row.community };
     switch (row.type) {
       case NotificationType.LISTING_SUBMITTED:
         return [
@@ -115,6 +169,34 @@ export async function listNotifications(
             },
           },
         ];
+      case NotificationType.LOAN_REQUEST_DECLINED: {
+        const request = row.borrowRequest;
+        if (!request) {
+          return [];
+        }
+        return [
+          {
+            ...base,
+            kind: "loan_request_declined",
+            listing: { id: item.id, title: item.title },
+            request: { id: request.id, startDate: request.startDate, endDate: request.endDate },
+          },
+        ];
+      }
+      case NotificationType.LOAN_DUE_TOMORROW: {
+        const { loan } = row;
+        if (!loan) {
+          return [];
+        }
+        return [
+          {
+            ...base,
+            kind: "loan_due_tomorrow",
+            listing: { id: item.id, title: item.title },
+            loan: { id: loan.id, endDate: loan.endDate },
+          },
+        ];
+      }
     }
   });
 }

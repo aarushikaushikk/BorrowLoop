@@ -1,14 +1,15 @@
 import "server-only";
 import type { PrismaClient } from "@/generated/prisma/client";
-import { BorrowRequestStatus, ItemStatus, LoanStatus } from "@/generated/prisma/enums";
+import { BorrowRequestStatus, ItemStatus } from "@/generated/prisma/enums";
 import { fromDbDate, toDbDate, type CalendarDate } from "@/lib/dates/calendar-date";
 import type { AuthenticatedUser } from "@/server/auth/guards";
 import { getDb } from "@/server/db/client";
+import { RESERVING_LOAN_STATUSES } from "@/server/dal/loans";
 
 /** The Prisma delegates the item page's booking read uses. */
 export type LoanRequestViewDb = Pick<PrismaClient, "item">;
 
-/** Dates reserved by an ACTIVE or OVERDUE loan, as any member sees them: dates only. */
+/** Dates reserved by an approved or picked-up loan, as any member sees them: dates only. */
 export type ReservedRange = { startDate: CalendarDate; endDate: CalendarDate };
 
 /** A pending request as the item's owner sees it: dates and the borrower's display name only. */
@@ -38,7 +39,8 @@ export type ItemBookingView = {
  *   membership for `user.id`.
  * - Only entries that haven't ended (`endDate >= today`, inclusive) are
  *   returned. Ended loans and requests stay in the database.
- * - Reserved dates come from ACTIVE and OVERDUE loans only; pending requests
+ * - Reserved dates come from reserving loans only (approved, picked up, legacy
+ *   OVERDUE); pending requests
  *   reserve nothing. They carry dates only.
  * - The owner gets PENDING requests with the borrower's display name, and no
  *   IDs or emails. Everyone else gets only their own requests, filtered by
@@ -64,7 +66,7 @@ export async function getItemBookingView(
     select: {
       ownerId: true,
       loans: {
-        where: { status: { in: [LoanStatus.ACTIVE, LoanStatus.OVERDUE] }, ...notEnded },
+        where: { status: { in: [...RESERVING_LOAN_STATUSES] }, ...notEnded },
         select: { startDate: true, endDate: true },
         orderBy: byStart,
       },

@@ -37,7 +37,13 @@ const COMMUNITY: CommunityWithListings = {
   name: "Alpha Hall",
   description: "Dorm lending group",
   listings: [
-    { id: "item-1", title: "Cordless drill", description: "18V with two batteries", category: "TOOLS", condition: "GOOD" },
+    {
+      id: "item-1",
+      title: "Cordless drill",
+      description: "18V with two batteries",
+      category: "TOOLS",
+      condition: "GOOD",
+    },
     { id: "item-2", title: "Board game night box", description: "Six games", category: "GAMES", condition: "LIKE_NEW" },
   ],
 };
@@ -184,5 +190,12 @@ describe("CommunityListingsContent navigation", () => {
     const html = await renderFor({ communityId: COMMUNITY_ID });
 
     expect(html).toMatch(new RegExp(`<a[^>]*href="/c/${COMMUNITY_ID}/items/new"[^>]*>List an item</a>`));
+  });
+
+  // US-4 (#10): members reach plain-words search from the community page.
+  it("links to the community's search page", async () => {
+    const html = await renderFor({ communityId: COMMUNITY_ID });
+
+    expect(html).toMatch(new RegExp(`<a[^>]*href="/c/${COMMUNITY_ID}/search"[^>]*>Search</a>`));
   });
 });
