@@ -2,12 +2,15 @@ import Image from "next/image";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import type { ReactElement } from "react";
+import { ModerateReportForm } from "@/app/(app)/c/[communityId]/admin/moderate-report-form";
 import { ReviewListingForm } from "@/app/(app)/c/[communityId]/admin/review-listing-form";
 import { communityPathFor } from "@/lib/auth/routes";
+import { reportReasonLabel } from "@/lib/moderation/labels";
 import { ITEM_CATEGORY_LABELS, ITEM_CONDITION_LABELS } from "@/lib/items/labels";
 import { formatHours, hoursSince, isOverReviewTarget } from "@/lib/items/review-wait";
 import { getCommunityAccess } from "@/server/auth/community-access";
 import { listPendingListings, type PendingListing } from "@/server/dal/listing-review";
+import { listOpenReports, type OpenReport } from "@/server/dal/reports";
 import { getAdministeredCommunity } from "@/server/dal/memberships";
 
 /**
@@ -45,9 +48,10 @@ export async function CommunityAdminContent({ params }: { params: Promise<unknow
     );
   }
 
-  const [community, queue] = await Promise.all([
+  const [community, queue, reports] = await Promise.all([
     getAdministeredCommunity({ id: user.id }, access.communityId),
     listPendingListings({ id: user.id }, access.communityId),
+    listOpenReports({ id: user.id }, access.communityId),
   ]);
   if (!community) {
     // Admin role removed between the check and the read.
@@ -63,7 +67,47 @@ export async function CommunityAdminContent({ params }: { params: Promise<unknow
         <h1 className="mt-1 text-3xl font-semibold tracking-tight">{community.name}</h1>
       </header>
       <ReviewQueue communityId={access.communityId} queue={queue} now={new Date()} />
+      <ReportQueue communityId={access.communityId} reports={reports} />
     </div>
+  );
+}
+
+/**
+ * Open member reports (US-8 AC2), oldest first. Shows the listing, reason,
+ * note and when it was reported. The reporter is never shown: the data layer
+ * doesn't select them. All text renders as plain text.
+ */
+function ReportQueue({ communityId, reports }: { communityId: string; reports: OpenReport[] }): ReactElement {
+  return (
+    <section aria-labelledby="report-queue-heading" className="mt-4 flex flex-col gap-4">
+      <h2 id="report-queue-heading" className="text-lg font-semibold">
+        Reported listings
+      </h2>
+      {reports.length === 0 ? (
+        <p className="rounded-2xl border border-dashed border-black/15 p-6 text-sm text-zinc-600 dark:border-white/20 dark:text-zinc-400">
+          No open reports.
+        </p>
+      ) : (
+        <ul aria-labelledby="report-queue-heading" className="flex flex-col gap-4">
+          {reports.map((report) => (
+            <li
+              key={report.id}
+              className="flex flex-col gap-3 rounded-2xl border border-black/10 bg-white p-5 shadow-sm dark:border-white/15 dark:bg-zinc-900"
+            >
+              <div className="flex flex-col gap-1">
+                <h3 className="text-base font-semibold">{report.listing.title}</h3>
+                <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                  Reason: {reportReasonLabel(report.reason)} · Reported{" "}
+                  <time dateTime={report.createdAt.toISOString()}>{report.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC</time>
+                </p>
+                {report.note ? <p className="whitespace-pre-line text-sm">{report.note}</p> : null}
+              </div>
+              <ModerateReportForm communityId={communityId} reportId={report.id} title={report.listing.title} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

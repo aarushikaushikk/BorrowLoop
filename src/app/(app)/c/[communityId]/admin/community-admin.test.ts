@@ -31,6 +31,8 @@ const { getCommunityAccessMock, getAdministeredMock, notFoundMock, listPendingMo
 vi.mock("@/server/auth/community-access", () => ({ getCommunityAccess: getCommunityAccessMock }));
 vi.mock("@/server/dal/memberships", () => ({ getAdministeredCommunity: getAdministeredMock }));
 vi.mock("next/navigation", () => ({ notFound: notFoundMock }));
+// US-8: the report queue and its Server Action (never called while rendering).
+vi.mock("@/server/dal/reports", () => ({ listOpenReports: vi.fn(async () => []), decideReport: vi.fn() }));
 vi.mock("@/server/dal/listing-review", () => ({ listPendingListings: listPendingMock, reviewListing: vi.fn() }));
 // Imported by the review form's Server Action; never called while rendering.
 vi.mock("next/cache", () => ({ refresh: vi.fn() }));
