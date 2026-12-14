@@ -129,7 +129,7 @@ describe.skipIf(!testDatabaseUrl)("loans after approval (test database)", () => 
         endDate: d(end),
         status,
       },
-      select: { id: true },
+      select: { id: true, requestId: true },
     });
   }
 
@@ -317,6 +317,8 @@ describe.skipIf(!testDatabaseUrl)("loans after approval (test database)", () => 
 
       const shared = {
         id: loan.id,
+        // US-9 (#22): the loan's request keys its chat thread.
+        requestId: loan.requestId,
         state: "APPROVED",
         item: { id: drill.id, title: "Drill" },
         startDate: d("2030-06-10"),
