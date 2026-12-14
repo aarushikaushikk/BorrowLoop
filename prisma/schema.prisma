@@ -75,6 +75,16 @@ enum NotificationType {
   LOAN_DUE_TOMORROW
   /// US-4 AC3 (#10): a member of the community posted an open request.
   OPEN_REQUEST_POSTED
+  /// US-8 AC5 (#21): an admin removed the lender's listing after a report.
+  LISTING_REMOVED
+  /// US-8 AC5 (#21): an admin dismissed a report; the listing stays live.
+  LISTING_REPORT_DISMISSED
+}
+
+/// What an admin decided about a member report (US-8). Append-only record.
+enum ModerationAction {
+  DISMISS
+  REMOVE
 }
 
 /// An open request (US-4 #10) is OPEN until the requester closes it. Expiry
@@ -103,21 +113,22 @@ model User {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  accounts        Account[]
-  memberships     Membership[]
-  items           Item[]          @relation("ItemOwner")
-  itemsReviewed   Item[]          @relation("ItemReviewer")
-  borrowRequests  BorrowRequest[]
-  loansAsBorrower Loan[]          @relation("LoanBorrower")
-  loansAsLender   Loan[]          @relation("LoanLender")
-  ratingsGiven    Rating[]        @relation("RatingRater")
-  ratingsReceived Rating[]        @relation("RatingRatee")
-  reportsFiled    Report[]        @relation("ReportReporter")
-  reportsAgainst  Report[]        @relation("ReportReportedUser")
-  notifications   Notification[]
-  openRequests    OpenRequest[]
-  messagesSent    Message[]
-  chatReads       ConversationRead[]
+  accounts            Account[]
+  memberships         Membership[]
+  items               Item[]               @relation("ItemOwner")
+  itemsReviewed       Item[]               @relation("ItemReviewer")
+  borrowRequests      BorrowRequest[]
+  loansAsBorrower     Loan[]               @relation("LoanBorrower")
+  loansAsLender       Loan[]               @relation("LoanLender")
+  ratingsGiven        Rating[]             @relation("RatingRater")
+  ratingsReceived     Rating[]             @relation("RatingRatee")
+  reportsFiled        Report[]             @relation("ReportReporter")
+  reportsAgainst      Report[]             @relation("ReportReportedUser")
+  moderationDecisions ModerationDecision[]
+  notifications       Notification[]
+  openRequests        OpenRequest[]
+  messagesSent        Message[]
+  chatReads           ConversationRead[]
 }
 
 /// A sign-in method linked to a user (Auth.js, US-1). Users are found by
@@ -154,10 +165,11 @@ model Community {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  memberships   Membership[]
-  items         Item[]
-  notifications Notification[]
-  openRequests  OpenRequest[]
+  memberships         Membership[]
+  items               Item[]
+  notifications       Notification[]
+  moderationDecisions ModerationDecision[]
+  openRequests        OpenRequest[]
 }
 
 model Membership {
@@ -197,15 +209,16 @@ model Item {
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
-  owner          User            @relation("ItemOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  reviewedBy     User?           @relation("ItemReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
-  community      Community       @relation(fields: [communityId], references: [id], onDelete: Cascade)
-  photos         ItemPhoto[]
-  availability   Availability[]
-  borrowRequests BorrowRequest[]
-  loans          Loan[]
-  reports        Report[]
-  notifications  Notification[]
+  owner               User                 @relation("ItemOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  reviewedBy          User?                @relation("ItemReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  community           Community            @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  photos              ItemPhoto[]
+  availability        Availability[]
+  borrowRequests      BorrowRequest[]
+  loans               Loan[]
+  reports             Report[]
+  notifications       Notification[]
+  moderationDecisions ModerationDecision[]
 
   @@index([communityId, status, submittedAt])
   @@index([ownerId])
@@ -345,40 +358,77 @@ model Report {
   details        String?
   status         ReportStatus @default(OPEN)
   createdAt      DateTime     @default(now())
+  /// `reporterId:itemId` while OPEN, NULL once closed. Unique, so a reporter can't
+  /// hold two open reports on one listing, even under concurrent submits.
+  openKey        String?      @unique
   resolvedAt     DateTime?
 
   reporter     User  @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
   item         Item? @relation(fields: [itemId], references: [id], onDelete: SetNull)
   reportedUser User? @relation("ReportReportedUser", fields: [reportedUserId], references: [id], onDelete: SetNull)
 
+  moderationDecision ModerationDecision?
+
   @@index([status])
+  @@index([itemId, status])
+}
+
+/// One admin decision on a member report (US-8 AC3/AC4). Append-only: the app
+/// only ever inserts rows here; nothing updates or deletes them. Listing
+/// approvals and rejections (US-2) stay on Item (reviewedById, reviewedAt,
+/// reviewReason, reviewNote). `reason` is a fixed code (src/lib/moderation).
+/// Deleting the item or report sets those links to NULL instead of deleting the
+/// record, so account or listing deletion can't erase moderation history.
+model ModerationDecision {
+  id          String           @id @default(cuid())
+  communityId String
+  itemId      String?
+  reportId    String?          @unique
+  /// The admin, always taken from the session.
+  adminId     String?
+  decision    ModerationAction
+  reason      String
+  note        String?
+  createdAt   DateTime         @default(now())
+
+  community     Community      @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  item          Item?          @relation(fields: [itemId], references: [id], onDelete: SetNull)
+  report        Report?        @relation(fields: [reportId], references: [id], onDelete: SetNull)
+  admin         User?          @relation(fields: [adminId], references: [id], onDelete: SetNull)
+  notifications Notification[]
+
+  @@index([communityId, createdAt])
+  @@index([itemId])
 }
 
 /// An in-app notification for one user (#57, D16: in-app only). Points at the
 /// record it is about instead of copying its content; never holds emails,
 /// locations or chat. Later stories add their own nullable foreign key.
 model Notification {
-  id              String           @id @default(cuid())
+  id                   String           @id @default(cuid())
   /// The recipient, always derived on the server from the database.
-  userId          String
-  communityId     String
-  type            NotificationType
-  itemId          String?
+  userId               String
+  communityId          String
+  type                 NotificationType
+  itemId               String?
   /// The declined request (LOAN_REQUEST_DECLINED, US-5 #11).
-  borrowRequestId String?
+  borrowRequestId      String?
   /// The loan a LOAN_DUE_TOMORROW reminder is about (US-6 #12).
-  loanId          String?
+  loanId               String?
   /// The open request an OPEN_REQUEST_POSTED notice is about (US-4 #10).
-  openRequestId   String?
-  createdAt       DateTime         @default(now())
-  readAt          DateTime?
+  openRequestId        String?
+  /// The moderation decision a LISTING_REMOVED / LISTING_REPORT_DISMISSED notice is about (US-8 #21).
+  moderationDecisionId String?
+  createdAt            DateTime         @default(now())
+  readAt               DateTime?
 
-  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  community     Community      @relation(fields: [communityId], references: [id], onDelete: Cascade)
-  item          Item?          @relation(fields: [itemId], references: [id], onDelete: Cascade)
-  borrowRequest BorrowRequest? @relation(fields: [borrowRequestId], references: [id], onDelete: Cascade)
-  loan          Loan?          @relation(fields: [loanId], references: [id], onDelete: Cascade)
-  openRequest   OpenRequest?   @relation(fields: [openRequestId], references: [id], onDelete: Cascade)
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  community          Community           @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  item               Item?               @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  borrowRequest      BorrowRequest?      @relation(fields: [borrowRequestId], references: [id], onDelete: Cascade)
+  loan               Loan?               @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  openRequest        OpenRequest?        @relation(fields: [openRequestId], references: [id], onDelete: Cascade)
+  moderationDecision ModerationDecision? @relation(fields: [moderationDecisionId], references: [id], onDelete: Cascade)
 
   /// At most one notification of each type per loan, so a repeated or
   /// concurrent reminder run can't send a duplicate. Rows without a loan
@@ -387,6 +437,7 @@ model Notification {
   @@index([userId, readAt, createdAt])
   @@index([itemId])
   @@index([borrowRequestId])
+  @@index([moderationDecisionId])
   @@index([openRequestId])
 }
 

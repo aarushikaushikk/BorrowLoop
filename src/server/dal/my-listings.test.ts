@@ -28,6 +28,7 @@ function row(overrides: Record<string, unknown> = {}) {
     submittedAt: new Date("2026-12-05T08:00:00Z"),
     reviewReason: null,
     reviewNote: null,
+    moderationDecisions: [],
     ...overrides,
   };
 }
@@ -69,7 +70,50 @@ describe("listMyListings query", () => {
       submittedAt: true,
       reviewReason: true,
       reviewNote: true,
+      moderationDecisions: {
+        where: { decision: "REMOVE" },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { reason: true, note: true },
+      },
     });
+  });
+});
+
+describe("listMyListings: removed by an admin (US-8)", () => {
+  it("shows an archived listing with a REMOVE decision as 'removed', with the admin's reason and note", async () => {
+    findMany.mockResolvedValue([
+      row({
+        status: ItemStatus.ARCHIVED,
+        moderationDecisions: [{ reason: "WEAPON", note: "Confirmed replica." }],
+      }),
+    ]);
+
+    const [listing] = await listMyListings(USER, COMMUNITY_ID, getClient);
+
+    expect(listing).toMatchObject({ state: "removed", removalReason: "WEAPON", removalNote: "Confirmed replica." });
+  });
+
+  it("keeps an archived listing without a moderation decision as 'not approved' (initial rejection)", async () => {
+    findMany.mockResolvedValue([row({ status: ItemStatus.ARCHIVED, reviewReason: "PHOTO_UNCLEAR", reviewNote: "Blurry." })]);
+
+    const [listing] = await listMyListings(USER, COMMUNITY_ID, getClient);
+
+    expect(listing).toMatchObject({
+      state: "not_approved",
+      reviewReason: "PHOTO_UNCLEAR",
+      reviewNote: "Blurry.",
+      removalReason: null,
+      removalNote: null,
+    });
+  });
+
+  it("never shows a live listing as removed", async () => {
+    findMany.mockResolvedValue([row({ status: ItemStatus.PUBLISHED, moderationDecisions: [{ reason: "WEAPON", note: null }] })]);
+
+    const [listing] = await listMyListings(USER, COMMUNITY_ID, getClient);
+
+    expect(listing?.state).toBe("live");
   });
 });
 
@@ -99,6 +143,9 @@ describe("listMyListings state mapping", () => {
         submittedAt: new Date("2026-12-05T08:00:00Z"),
         reviewReason: "PHOTO_UNCLEAR",
         reviewNote: "Please retake it in daylight.",
+        // US-8: no moderation removal, so the removal fields are null.
+        removalReason: null,
+        removalNote: null,
       },
     ]);
   });
