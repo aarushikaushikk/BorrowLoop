@@ -1,5 +1,10 @@
 # Prettier also skips everything in .gitignore (node_modules, .next, coverage,
-# src/generated, .env*, pr-reviews, ...).
+# src/generated, .env*, pr-reviews, ...). The explicit entries below keep
+# tool-owned directories ignored even if .gitignore changes.
+src/generated/
+.next/
+coverage/
+node_modules/
 
 # Lockfile: written by npm.
 package-lock.json

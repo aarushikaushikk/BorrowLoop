@@ -56,14 +56,16 @@ const SESSION_USER = { id: "session-user-id", name: "Viewer", image: null };
 const ALLOW = { decision: "allow", communityId: COMMUNITY_ID } as const;
 const PARAMS = { communityId: COMMUNITY_ID, itemId: ITEM_ID };
 
-const ITEM = {
+// No photos: these tests are about booking, and photos are covered in item-detail.test.ts (#58).
+const ITEM: ItemAvailabilityView["item"] = {
   id: ITEM_ID,
   communityId: COMMUNITY_ID,
   title: "Cordless drill",
   description: "18V with two batteries",
   category: "TOOLS",
   condition: "GOOD",
-} as const;
+  photos: [],
+};
 
 const MEMBER_VIEW: ItemAvailabilityView = {
   viewer: "member",
@@ -71,11 +73,12 @@ const MEMBER_VIEW: ItemAvailabilityView = {
   blocks: [{ id: "block-a", startDate: "2026-12-01", endDate: "2026-12-05" }],
 };
 
-const OWNER_VIEW: ItemAvailabilityView = {
+const OWNER_VIEW = {
   viewer: "owner",
+  listingState: "live",
   item: ITEM,
   blocks: [{ id: "block-a", startDate: "2026-12-01", endDate: "2026-12-05", note: null }],
-};
+} satisfies ItemAvailabilityView;
 
 const EMPTY_BOOKING: ItemBookingView = { reserved: [], pendingRequests: [], myRequests: [] };
 
@@ -230,9 +233,9 @@ describe("ItemDetailContent (US-5): borrower view", () => {
 
     const rows = [...mine.matchAll(/<li\b[^>]*>(.*?)<\/li>/g)].map((m) => text(m[1]!).replace(/\s+/g, " ").trim());
     expect(rows).toEqual([
-      "Dec 12 – Dec 13, 2026 Pending",
-      "Dec 15 – Dec 16, 2026 Declined",
-      "Dec 8 – Dec 10, 2026 Approved",
+      "Dec 12 – Dec 13, 2026 Pending Message the lender",
+      "Dec 15 – Dec 16, 2026 Declined Message the lender",
+      "Dec 8 – Dec 10, 2026 Approved Message the lender",
     ]);
   });
 

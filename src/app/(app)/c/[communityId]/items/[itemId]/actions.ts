@@ -92,8 +92,8 @@ export async function addBlockedRangeAction(
  *
  * Same checks as `addBlockedRangeAction`: the access guard first (its redirect
  * propagates), then only `availabilityId` is read and validated. The data
- * layer scopes the delete to the session user's own PUBLISHED item in the
- * authorized community. Failures return one generic message, and `refresh()`
+ * layer scopes the delete to the session user's own live or awaiting-review
+ * item in the authorized community. Failures return one generic message, and `refresh()`
  * runs once, only after a successful removal.
  */
 export async function removeBlockedRangeAction(

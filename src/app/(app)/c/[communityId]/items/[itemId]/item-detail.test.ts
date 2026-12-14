@@ -1,3 +1,4 @@
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ItemDetailContent } from "@/app/(app)/c/[communityId]/items/[itemId]/item-detail-content";
@@ -33,6 +34,12 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/server/auth/community-access", () => ({ getCommunityAccess: getCommunityAccessMock }));
 vi.mock("@/server/dal/availability", () => ({ getItemAvailability: getItemAvailabilityMock }));
 vi.mock("next/navigation", () => ({ notFound: notFoundMock }));
+// next/image needs the Next.js image config at runtime; a plain <img> keeps
+// the src, alt and loading hint visible to the tests.
+vi.mock("next/image", () => ({
+  default: ({ src, alt, loading }: { src: string; alt: string; loading?: "eager" | "lazy" }) =>
+    createElement("img", { src, alt, loading }),
+}));
 // The lender controls import the Server Actions; they're never called while rendering.
 vi.mock("@/app/(app)/c/[communityId]/items/[itemId]/actions", () => ({
   addBlockedRangeAction: vi.fn(),
@@ -56,14 +63,23 @@ const SESSION_USER = { id: "session-user-id", name: "Viewer", image: null };
 const ALLOW = { decision: "allow", communityId: COMMUNITY_ID } as const;
 const PARAMS = { communityId: COMMUNITY_ID, itemId: ITEM_ID };
 
-const ITEM = {
+const COVER_URL = "https://res.cloudinary.com/demo/image/upload/v1/items/cover.jpg";
+const SIDE_URL = "https://res.cloudinary.com/demo/image/upload/v1/items/side.jpg";
+const BACK_URL = "https://res.cloudinary.com/demo/image/upload/v1/items/back.jpg";
+
+const ITEM: ItemAvailabilityView["item"] = {
   id: ITEM_ID,
   communityId: COMMUNITY_ID,
   title: "Cordless drill",
   description: "18V with two batteries",
   category: "TOOLS",
   condition: "GOOD",
-} as const;
+  photos: [
+    { url: COVER_URL, width: 800, height: 600 },
+    { url: SIDE_URL, width: null, height: null },
+    { url: BACK_URL, width: 400, height: 300 },
+  ],
+};
 
 const MEMBER_VIEW: ItemAvailabilityView = {
   viewer: "member",
@@ -75,14 +91,24 @@ const MEMBER_VIEW: ItemAvailabilityView = {
   ],
 };
 
-const OWNER_VIEW: ItemAvailabilityView = {
+const OWNER_VIEW = {
   viewer: "owner",
+  listingState: "live",
   item: ITEM,
   blocks: [
     { id: "block-a", startDate: "2026-12-01", endDate: "2026-12-05", note: "Away for a week" },
     { id: "block-b", startDate: "2026-12-03", endDate: "2026-12-04", note: null },
   ],
-};
+} satisfies ItemAvailabilityView;
+
+const AWAITING_VIEW = { ...OWNER_VIEW, listingState: "awaiting_review" } satisfies ItemAvailabilityView;
+
+const REJECTED_VIEW = {
+  viewer: "owner",
+  listingState: "not_approved",
+  item: ITEM,
+  review: { reason: "OTHER", note: "Tent poles are missing.\nPlease relist with all parts." },
+} satisfies ItemAvailabilityView;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -190,7 +216,7 @@ describe("ItemDetailContent: route params and access", () => {
     );
   });
 
-  it("renders not-found when the item is missing, unpublished, or not visible to the user", async () => {
+  it("renders not-found when the item is missing, a draft, or not visible to the user (including others' listings awaiting review)", async () => {
     getItemAvailabilityMock.mockResolvedValue(null);
 
     await expect(renderFor(PARAMS)).rejects.toThrow("404");
@@ -252,6 +278,54 @@ describe("ItemDetailContent: borrower view", () => {
     expect(html).not.toContain("<script>alert(1)");
     expect(html).not.toContain("<b>bold");
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+  });
+
+  it("shows the cover photo first and the other photos after it, in order, each with alt text", async () => {
+    const html = await renderFor(PARAMS);
+
+    expect(tags(html, "img").map((img) => [img.src, img.alt])).toEqual([
+      [COVER_URL, "Photo of Cordless drill"],
+      [SIDE_URL, "Photo 2 of Cordless drill"],
+      [BACK_URL, "Photo 3 of Cordless drill"],
+    ]);
+  });
+
+  it("loads the cover photo eagerly (it's the largest paint) and leaves the thumbnails lazy", async () => {
+    const html = await renderFor(PARAMS);
+
+    expect(tags(html, "img").map((img) => img.loading)).toEqual(["eager", undefined, undefined]);
+  });
+
+  it("shows the cover alone, with no thumbnail row, when the listing has one photo", async () => {
+    getItemAvailabilityMock.mockResolvedValue({ ...MEMBER_VIEW, item: { ...ITEM, photos: [ITEM.photos[0]!] } });
+
+    const html = await renderFor(PARAMS);
+
+    expect(tags(html, "img").map((img) => [img.src, img.alt])).toEqual([[COVER_URL, "Photo of Cordless drill"]]);
+  });
+
+  it("shows a No photo placeholder when the listing has no photos", async () => {
+    getItemAvailabilityMock.mockResolvedValue({ ...MEMBER_VIEW, item: { ...ITEM, photos: [] } });
+
+    const html = await renderFor(PARAMS);
+
+    expect(tags(html, "img")).toEqual([]);
+    expect(text(html)).toContain("No photo");
+  });
+
+  it("puts the title into the alt text as text, not HTML", async () => {
+    getItemAvailabilityMock.mockResolvedValue({ ...MEMBER_VIEW, item: { ...ITEM, title: '"><script>x</script>' } });
+
+    const html = await renderFor(PARAMS);
+
+    expect(html).not.toContain("<script>x");
+  });
+
+  it("shows no review banner or review details to other members", async () => {
+    const html = await renderFor(PARAMS);
+
+    expect(text(html)).not.toMatch(/Awaiting review|Not approved|Reason:/);
+    expect(html).not.toContain('role="status"');
   });
 });
 
@@ -318,6 +392,111 @@ describe("ItemDetailContent: owner view", () => {
     getItemAvailabilityMock.mockResolvedValue({
       ...OWNER_VIEW,
       blocks: [{ id: "block-a", startDate: "2026-12-01", endDate: "2026-12-05", note: "<img src=x onerror=alert(1)>" }],
+    });
+
+    const html = await renderFor(PARAMS);
+
+    expect(html).not.toContain("<img src=x");
+    expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
+  });
+});
+
+describe("ItemDetailContent: owner view of a live listing", () => {
+  it("shows no awaiting-review banner", async () => {
+    getItemAvailabilityMock.mockResolvedValue(OWNER_VIEW);
+
+    const html = await renderFor(PARAMS);
+
+    expect(text(html)).not.toMatch(/Awaiting review|Not approved/);
+  });
+});
+
+describe("ItemDetailContent: owner view of a listing awaiting review (#58)", () => {
+  beforeEach(() => {
+    getItemAvailabilityMock.mockResolvedValue(AWAITING_VIEW);
+  });
+
+  it("shows a status banner saying it's awaiting review and only the owner can see it", async () => {
+    const html = await renderFor(PARAMS);
+
+    const banner = html.match(/<[a-z]+\b[^>]*role="status"[^>]*>([\s\S]*?)<\/(?:div|p|section)>/);
+    expect(banner).not.toBeNull();
+    expect(text(banner![1]!)).toMatch(/Awaiting review/);
+    expect(text(banner![1]!)).toMatch(/only you can see this listing/i);
+  });
+
+  it("still lists the blocks with notes and offers the add form and one remove form per block", async () => {
+    const html = await renderFor(PARAMS);
+
+    expect(text(html)).toContain("Away for a week");
+    expect(html).toMatch(/<h2[^>]*>Block dates<\/h2>/);
+    expect(tags(html, "form")).toHaveLength(3);
+    expect(
+      tags(html, "input")
+        .filter((input) => input.name === "availabilityId")
+        .map((input) => input.value),
+    ).toEqual(["block-a", "block-b"]);
+  });
+
+  it("shows its photos", async () => {
+    const html = await renderFor(PARAMS);
+
+    expect(tags(html, "img").map((img) => img.src)).toEqual([COVER_URL, SIDE_URL, BACK_URL]);
+  });
+
+  it("never sends identity or role fields to the browser", async () => {
+    const html = await renderFor(PARAMS);
+
+    const names = tags(html, "input").map((input) => input.name);
+    for (const forbidden of ["ownerId", "userId", "role", "status", "borrowerId", "lenderId"]) {
+      expect(names).not.toContain(forbidden);
+    }
+  });
+});
+
+describe("ItemDetailContent: owner view of a rejected listing (#58)", () => {
+  beforeEach(() => {
+    getItemAvailabilityMock.mockResolvedValue(REJECTED_VIEW);
+  });
+
+  it("shows that it wasn't approved, with the reason label and the admin's note", async () => {
+    const html = await renderFor(PARAMS);
+
+    expect(text(html)).toContain("Not approved");
+    expect(text(html)).toContain("Reason: Other");
+    expect(text(html)).toContain("Tent poles are missing.");
+    expect(text(html)).toContain("Please relist with all parts.");
+  });
+
+  it("is read-only: no forms, inputs, blocked dates or block controls", async () => {
+    const html = await renderFor(PARAMS);
+
+    expect(html).not.toContain("<form");
+    expect(html).not.toContain("<input");
+    expect(html).not.toContain('id="availability-heading"');
+    expect(text(html)).not.toMatch(/Block dates|Remove|Unavailable dates|No blocked dates/);
+  });
+
+  it("still shows the item's details and photos", async () => {
+    const html = await renderFor(PARAMS);
+
+    expect(html).toMatch(/<h1[^>]*>Cordless drill<\/h1>/);
+    expect(tags(html, "img").map((img) => img.src)).toEqual([COVER_URL, SIDE_URL, BACK_URL]);
+  });
+
+  it("leaves out the reason and note lines when the listing has neither", async () => {
+    getItemAvailabilityMock.mockResolvedValue({ ...REJECTED_VIEW, review: { reason: null, note: null } });
+
+    const html = await renderFor(PARAMS);
+
+    expect(text(html)).toContain("Not approved");
+    expect(text(html)).not.toContain("Reason:");
+  });
+
+  it("renders the admin's note as text, not HTML", async () => {
+    getItemAvailabilityMock.mockResolvedValue({
+      ...REJECTED_VIEW,
+      review: { reason: "OTHER", note: "<img src=x onerror=alert(1)>" },
     });
 
     const html = await renderFor(PARAMS);

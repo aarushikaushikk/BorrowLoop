@@ -156,7 +156,10 @@ describe("listNotifications results", () => {
 
   it("gives a null reason for a stored code that isn't on the fixed list", async () => {
     findMany.mockResolvedValue([
-      row({ type: NotificationType.LISTING_REJECTED, item: item({ status: ItemStatus.ARCHIVED, reviewReason: "LEGACY" }) }),
+      row({
+        type: NotificationType.LISTING_REJECTED,
+        item: item({ status: ItemStatus.ARCHIVED, reviewReason: "LEGACY" }),
+      }),
     ]);
 
     const [notice] = await listNotifications(USER, getClient);
@@ -196,7 +199,10 @@ describe("listNotifications results", () => {
 
   it("passes a missing lender name through as null", async () => {
     findMany.mockResolvedValue([
-      row({ type: NotificationType.LISTING_SUBMITTED, item: item({ status: ItemStatus.PENDING_REVIEW, owner: { name: null } }) }),
+      row({
+        type: NotificationType.LISTING_SUBMITTED,
+        item: item({ status: ItemStatus.PENDING_REVIEW, owner: { name: null } }),
+      }),
     ]);
 
     const [notice] = await listNotifications(USER, getClient);
@@ -268,5 +274,121 @@ describe("markNotificationsRead", () => {
     updateMany.mockResolvedValue({ count: 2 });
 
     await expect(markNotificationsRead(USER, UP_TO, getClient)).resolves.toBe(2);
+  });
+});
+
+// US-5 AC3 (#11): a borrower is told when the lender declines their request.
+describe("listNotifications: declined loan requests", () => {
+  const START = new Date("2030-06-10T00:00:00Z");
+  const END = new Date("2030-06-12T00:00:00Z");
+
+  /** A LOAN_REQUEST_DECLINED row as the list query selects it. */
+  function declinedRow(overrides: Record<string, unknown> = {}) {
+    return row({
+      type: "LOAN_REQUEST_DECLINED",
+      borrowRequest: { id: "request-1", startDate: START, endDate: END },
+      ...overrides,
+    });
+  }
+
+  it("selects the declined request's id and dates, and nothing else from it", async () => {
+    await listNotifications(USER, getClient);
+
+    const select = findMany.mock.calls[0]?.[0]?.select;
+    expect(select?.borrowRequest).toStrictEqual({ select: { id: true, startDate: true, endDate: true } });
+  });
+
+  it("maps a decline to loan_request_declined with the listing's id and title and the requested dates", async () => {
+    findMany.mockResolvedValue([declinedRow()]);
+
+    await expect(listNotifications(USER, getClient)).resolves.toStrictEqual([
+      {
+        id: "notification-1",
+        kind: "loan_request_declined",
+        createdAt: CREATED,
+        read: false,
+        community: COMMUNITY,
+        listing: { id: "item-1", title: "Cordless drill" },
+        request: { id: "request-1", startDate: START, endDate: END },
+      },
+    ]);
+  });
+
+  it("skips a decline whose request is gone", async () => {
+    findMany.mockResolvedValue([declinedRow({ borrowRequest: null }), row({ id: "notification-2" })]);
+
+    const notices = await listNotifications(USER, getClient);
+
+    expect(notices.map((n) => n.id)).toStrictEqual(["notification-2"]);
+  });
+});
+
+// US-4 AC3 (#10): members are told when someone in their community posts an
+// open request. The notice has no item.
+describe("listNotifications: open requests", () => {
+  const START = new Date("2026-12-19T00:00:00Z");
+  const END = new Date("2026-12-20T00:00:00Z");
+
+  /** An OPEN_REQUEST_POSTED row as the list query selects it. */
+  function openRequestRow(overrides: Record<string, unknown> = {}) {
+    return row({
+      type: "OPEN_REQUEST_POSTED",
+      item: null,
+      openRequest: {
+        id: "open-request-1",
+        description: "A tent for two",
+        startDate: START,
+        endDate: END,
+        requester: { name: "Lee" },
+      },
+      ...overrides,
+    });
+  }
+
+  it("selects the open request's description, dates and requester name, and no email", async () => {
+    await listNotifications(USER, getClient);
+
+    const select = findMany.mock.calls[0]?.[0]?.select;
+    expect(select?.openRequest).toStrictEqual({
+      select: { id: true, description: true, startDate: true, endDate: true, requester: { select: { name: true } } },
+    });
+    expect(JSON.stringify(findMany.mock.calls[0]?.[0])).not.toContain("email");
+  });
+
+  it("maps a notice without an item to open_request_posted", async () => {
+    findMany.mockResolvedValue([openRequestRow()]);
+
+    await expect(listNotifications(USER, getClient)).resolves.toStrictEqual([
+      {
+        id: "notification-1",
+        kind: "open_request_posted",
+        createdAt: CREATED,
+        read: false,
+        community: COMMUNITY,
+        openRequest: {
+          id: "open-request-1",
+          description: "A tent for two",
+          requesterName: "Lee",
+          startDate: START,
+          endDate: END,
+        },
+      },
+    ]);
+  });
+
+  it("skips a notice whose open request is gone", async () => {
+    findMany.mockResolvedValue([openRequestRow({ openRequest: null }), row({ id: "notification-2" })]);
+
+    const notices = await listNotifications(USER, getClient);
+
+    expect(notices.map((n) => n.id)).toStrictEqual(["notification-2"]);
+  });
+
+  it("still skips a listing notice whose item is gone", async () => {
+    findMany.mockResolvedValue([row({ item: null }), openRequestRow({ id: "notification-2" })]);
+
+    const notices = await listNotifications(USER, getClient);
+
+    expect(notices.map((n) => n.id)).toStrictEqual(["notification-2"]);
   });
 });
