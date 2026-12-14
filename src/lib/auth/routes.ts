@@ -11,7 +11,10 @@ export const NOTIFICATIONS_PATH = "/notifications";
  * route params, for use as a sign-in return path. Falls back to
  * /communities when the community ID isn't valid.
  */
-export function communityPathFor(params: unknown, subpath: "" | "/admin" | "/items/new" | "/my-listings" | "/loans" = ""): string {
+export function communityPathFor(
+  params: unknown,
+  subpath: "" | "/admin" | "/items/new" | "/my-listings" | "/loans" | "/search" = "",
+): string {
   const parsed = communityParamsSchema.safeParse(params);
   return parsed.success ? `/c/${parsed.data.communityId}${subpath}` : COMMUNITIES_PATH;
 }
@@ -32,4 +35,17 @@ export function itemPathFor(params: unknown): string {
  */
 export function signInPathFor(callbackPath: unknown): string {
   return `${SIGN_IN_PATH}?callbackUrl=${encodeURIComponent(parseCallbackUrl(callbackPath))}`;
+}
+
+/**
+ * The chat page of a borrow request (US-9 #22): `/c/<communityId>/requests/<requestId>/chat`.
+ * Both IDs are validated (the same opaque ID format), so it can't be used to
+ * build an off-site or path-traversal link. Falls back to /communities.
+ */
+export function chatPathFor(communityId: unknown, requestId: unknown): string {
+  const community = communityParamsSchema.safeParse({ communityId });
+  const request = communityParamsSchema.safeParse({ communityId: requestId });
+  return community.success && request.success
+    ? `/c/${community.data.communityId}/requests/${request.data.communityId}/chat`
+    : COMMUNITIES_PATH;
 }

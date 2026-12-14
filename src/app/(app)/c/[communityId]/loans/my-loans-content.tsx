@@ -2,12 +2,17 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import type { ReactElement } from "react";
+import { ChatLink } from "@/app/(app)/c/[communityId]/loans/chat-link";
 import { LoanActionButton } from "@/app/(app)/c/[communityId]/loans/loan-action-button";
+import { RateLoanForm } from "@/app/(app)/c/[communityId]/loans/rate-loan-form";
 import { communityPathFor } from "@/lib/auth/routes";
 import { formatDateRange, fromDbDate } from "@/lib/dates/calendar-date";
 import { getCommunityAccess } from "@/server/auth/community-access";
+import { getUnreadCounts } from "@/server/dal/messages";
 import { listMyLoans, type LoanTransitionAction, type MyLoan } from "@/server/dal/loans";
+import { getTrustScores } from "@/server/dal/ratings";
 import { decideLoanTransition } from "@/server/domain/loan-lifecycle";
+import { canRateLoanState, type TrustScore } from "@/server/domain/trust-score";
 
 const STATE_LABELS: Record<MyLoan["state"], string> = {
   APPROVED: "Approved",
@@ -40,6 +45,8 @@ const linkClass =
  *
  * Each loan offers only the actions the lifecycle allows this user (AC1); the
  * server re-checks them. Overdue loans are marked for both sides (AC3).
+ * US-7 (#20): each loan shows the other participant's trust score in this
+ * community, and a returned loan the user hasn't rated offers the rating form.
  * Titles and names render as plain text. Per-user data on every request (no
  * "use cache"), so it must sit inside `<Suspense>`.
  */
@@ -58,6 +65,20 @@ export async function MyLoansContent({ params }: { params: Promise<unknown> }): 
   }
 
   const loans = await listMyLoans({ id: user.id }, access.communityId, new Date());
+  const trustScores =
+    loans.length > 0
+      ? await getTrustScores(
+          { id: user.id },
+          access.communityId,
+          [...new Set(loans.map((loan) => loan.otherPartyId))],
+        )
+      : new Map<string, TrustScore>();
+
+  const unreadCounts = await getUnreadCounts(
+    { id: user.id },
+    access.communityId,
+    loans.map((loan) => loan.requestId),
+  );
 
   return (
     <div className="flex flex-col gap-6">
@@ -72,7 +93,13 @@ export async function MyLoansContent({ params }: { params: Promise<unknown> }): 
       ) : (
         <ul className="flex flex-col gap-3">
           {loans.map((loan) => (
-            <MyLoanCard key={loan.id} communityId={access.communityId} loan={loan} />
+            <MyLoanCard
+              key={loan.id}
+              communityId={access.communityId}
+              loan={loan}
+              trustScore={trustScores.get(loan.otherPartyId)}
+              unread={unreadCounts.get(loan.requestId) ?? 0}
+            />
           ))}
         </ul>
       )}
@@ -80,7 +107,25 @@ export async function MyLoansContent({ params }: { params: Promise<unknown> }): 
   );
 }
 
-function MyLoanCard({ communityId, loan }: { communityId: string; loan: MyLoan }): ReactElement {
+/** The other participant's trust score as plain text (AC2: an average only from 3 ratings). */
+function trustScoreLabel(score: TrustScore | undefined): string {
+  if (score?.kind !== "score") {
+    return "Trust score: Not enough ratings yet";
+  }
+  return `Trust score: ★ ${score.average.toFixed(1)} (${score.count} ratings)`;
+}
+
+function MyLoanCard({
+  communityId,
+  loan,
+  trustScore,
+  unread,
+}: {
+  communityId: string;
+  loan: MyLoan;
+  trustScore: TrustScore | undefined;
+  unread: number;
+}): ReactElement {
   const otherParty = loan.otherPartyName ?? "a member";
   const actions = ACTIONS.filter(
     (action) => decideLoanTransition({ from: loan.state, action, actor: loan.role }).ok,
@@ -105,6 +150,10 @@ function MyLoanCard({ communityId, loan }: { communityId: string; loan: MyLoan }
         {loan.role === "lender" ? `Lending to ${otherParty}` : `Borrowing from ${otherParty}`} ·{" "}
         {formatDateRange(fromDbDate(loan.startDate), fromDbDate(loan.endDate))}
       </p>
+      <p className="text-sm text-zinc-600 dark:text-zinc-400">{trustScoreLabel(trustScore)}</p>
+      <div>
+        <ChatLink communityId={communityId} requestId={loan.requestId} unread={unread} itemTitle={loan.item.title} />
+      </div>
       {actions.length > 0 ? (
         <div className="flex flex-wrap gap-2">
           {actions.map((action) => (
@@ -117,6 +166,20 @@ function MyLoanCard({ communityId, loan }: { communityId: string; loan: MyLoan }
             />
           ))}
         </div>
+      ) : null}
+      {canRateLoanState(loan.state) ? (
+        loan.myRating === null ? (
+          <RateLoanForm
+            communityId={communityId}
+            loanId={loan.id}
+            otherPartyName={otherParty}
+            itemTitle={loan.item.title}
+          />
+        ) : (
+          <p className="text-sm text-zinc-700 dark:text-zinc-300">
+            You rated {otherParty} {loan.myRating}/5
+          </p>
+        )
       ) : null}
     </li>
   );

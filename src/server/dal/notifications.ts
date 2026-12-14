@@ -56,6 +56,17 @@ export type NotificationView = NotificationBase &
         listing: { id: string; title: string };
         decision: { reason: string; note: string | null };
       }
+    | {
+        /** For a member: someone else in the community is looking for something (US-4 AC3). */
+        kind: "open_request_posted";
+        openRequest: {
+          id: string;
+          description: string;
+          requesterName: string | null;
+          startDate: Date | null;
+          endDate: Date | null;
+        };
+      }
   );
 
 /** How many notifications the page shows at most. */
@@ -77,8 +88,10 @@ function userScope(user: AuthenticatedUser) {
  * - A declined request shows the listing's title and the requested dates.
  * - A due-tomorrow reminder (US-6 AC2) shows the item's title and the loan's
  *   end date.
+ * - An open request notice (US-4 AC3) has no listing: it shows the request's
+ *   description, dates and the requester's name (never an email).
  * - A notification whose listing (or, for a decline, request; for a reminder,
- *   loan) is gone is skipped.
+ *   loan; for an open request notice, the request) is gone is skipped.
  */
 export async function listNotifications(
   user: AuthenticatedUser,
@@ -108,15 +121,38 @@ export async function listNotifications(
       borrowRequest: { select: { id: true, startDate: true, endDate: true } },
       loan: { select: { id: true, endDate: true } },
       moderationDecision: { select: { reason: true, note: true } },
+      openRequest: {
+        select: { id: true, description: true, startDate: true, endDate: true, requester: { select: { name: true } } },
+      },
     },
   });
 
   return rows.flatMap((row): NotificationView[] => {
+    const base = { id: row.id, createdAt: row.createdAt, read: row.readAt !== null, community: row.community };
+    if (row.type === NotificationType.OPEN_REQUEST_POSTED) {
+      const { openRequest } = row;
+      if (!openRequest) {
+        return [];
+      }
+      return [
+        {
+          ...base,
+          kind: "open_request_posted",
+          openRequest: {
+            id: openRequest.id,
+            description: openRequest.description,
+            requesterName: openRequest.requester.name,
+            startDate: openRequest.startDate,
+            endDate: openRequest.endDate,
+          },
+        },
+      ];
+    }
+
     const { item } = row;
     if (!item) {
       return [];
     }
-    const base = { id: row.id, createdAt: row.createdAt, read: row.readAt !== null, community: row.community };
     switch (row.type) {
       case NotificationType.LISTING_SUBMITTED:
         return [
@@ -175,8 +211,7 @@ export async function listNotifications(
         ];
       }
       case NotificationType.LISTING_REMOVED:
-      case NotificationType.LISTING_REPORT_DISMISSED:
-      {
+      case NotificationType.LISTING_REPORT_DISMISSED: {
         const { moderationDecision } = row;
         if (!moderationDecision) {
           return [];

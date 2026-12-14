@@ -124,9 +124,9 @@ Conventions:
 8. Given a user who isn't an admin of that community, when they open the queue or call approve/reject, access is denied. **Admins may review their own listings** for now; the record shows it because the reviewer is the owner.
 9. Given a lender, when they open **"My listings"**, they see only their own listings in that community, labelled awaiting review (with submission time), live, or not approved (with the **reason and note**).
 
-Out of scope, tracked separately: viewing or blocking dates on listings awaiting review (#58).
-
 **Notifications (#57, added 2026-12-08):** in-app only (D16). A community's admins are notified when a listing is submitted for review, and the lender is notified when it's approved or rejected (with the reason and note). They appear on `/notifications`, with an unread count in the nav. See `docs/architecture.md` §11a.
+
+**Listings awaiting review on the item page (#58, added 2026-12-09):** the lender can open their own listing awaiting review on the item page (with a banner) and block or unblock dates on it, and can open their own rejected listing read-only, with the reason and note. Everyone else, admins included, still gets not-found for any listing that isn't live. The item page also shows the listing's photos.
 
 **Decided (2026-12-06)**
 - Prohibited items (team decision, #7): weapons (including replicas and ammunition), drugs (including paraphernalia), alcohol and tobacco (including vapes), prescription medication, hazardous items, adult content, and ID or personal documents. These are rejection reasons, alongside "Photo unclear", "Details incomplete or inaccurate", and "Other".
@@ -167,12 +167,17 @@ Owners for Sprint 2 stories: ⚠ not yet assigned.
 5. When an open request is created, **lenders in the borrower's community are notified**. Notifications never go to anyone outside that community.
 6. *(Proposed)* If Claude is unavailable, search falls back to non-AI keyword results without explanations.
 
-**⚠ Needs team decision: Claude API removed.** The Claude API was removed from the app on 2026-12-06 (US-2, #7). The ranking and explanations in criteria 2, 3, and 6 depend on it, so the team needs to revisit this story.
+**Decided 2026-12-12 (#10, D18): no AI.** The Claude API was removed on 2026-12-06 (US-2, #7), so criteria 2, 3, and 6 change:
+- Matching uses keywords plus a small hand-written synonym table (for example, "hang shelves" finds drills, stud finders, and levels). Dates are read from the text ("this Saturday", "Dec 20", "this weekend") or from the date fields.
+- Each match gets a one-line reason built from what matched, such as `Title matches "drill" (for "hang shelves") · Free Dec 19, 2026`.
+- Results come only from the database query, which is scoped to the borrower's community, published listings they don't own, and items free on the requested dates. There's no AI to fall back from.
 
-**⚠ Needs team decision**
-- ~~How notifications are delivered.~~ **Decided 2026-12-08 (D16, #57):** in-app, through the `/notifications` page. Open requests add their own notification type.
-- Who counts as a "community lender" for notifications. *(Proposed)* Every active member except the requester.
-- When open requests expire.
+Plan: `docs/design/US4PLAN.md`.
+
+**Decided**
+- ~~How notifications are delivered.~~ **Decided 2026-12-08 (D16, #57):** in-app, through the `/notifications` page. Open requests add their own notification type (`OPEN_REQUEST_POSTED`).
+- ~~Who counts as a "community lender" for notifications.~~ **Decided 2026-12-12 (#10):** every member of the community except the requester.
+- ~~When open requests expire.~~ **Decided 2026-12-12 (#10):** the day after the requested end date, or 14 days after posting if there are no dates. The requester can also close one.
 
 #### US-5: Loan requests (Required)
 
@@ -239,10 +244,11 @@ Owners for Sprint 3 stories: ⚠ not yet assigned. US-10 is optional in this spr
 3. A user's **trust score is shown only once they have at least three ratings**. Below that, the UI shows something like "New member" or "Not enough ratings yet."
 4. *(Proposed)* Ratings use a fixed scale with an optional short comment of bounded length.
 
-**⚠ Needs team decision**
-- Whether ratings go both ways (lenders also rate borrowers) or only borrower → lender as stated in the roles.
-- Rating scale (proposed 1–5) and how the trust score is calculated (proposed: mean rating).
-- Whether ratings can be edited or deleted, and any rating window (for example, within 14 days of return).
+**Decided (2026-12-12, #20)**
+- Ratings go **both ways**: the borrower and the lender of a returned loan each rate the other once (#20: "rate the other person").
+- The scale is **1–5**, score only. The `comment` column isn't used in v1.
+- The trust score is the **mean** of the ratings a user received **in that community**, rounded to one decimal. It's shown from three ratings, and below that the UI shows "Not enough ratings yet". It appears on "My loans", next to the other participant.
+- Ratings are **final**. They can't be edited or deleted, and there's no rating window.
 
 #### US-8: Moderation (Required)
 

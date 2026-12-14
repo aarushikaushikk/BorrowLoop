@@ -73,6 +73,8 @@ enum NotificationType {
   LOAN_REQUEST_DECLINED
   /// US-6 AC2 (#12): the borrower's picked-up loan is due back tomorrow.
   LOAN_DUE_TOMORROW
+  /// US-4 AC3 (#10): a member of the community posted an open request.
+  OPEN_REQUEST_POSTED
   /// US-8 AC5 (#21): an admin removed the lender's listing after a report.
   LISTING_REMOVED
   /// US-8 AC5 (#21): an admin dismissed a report; the listing stays live.
@@ -83,6 +85,13 @@ enum NotificationType {
 enum ModerationAction {
   DISMISS
   REMOVE
+}
+
+/// An open request (US-4 #10) is OPEN until the requester closes it. Expiry
+/// is computed from `expiresAt`, not stored as a status.
+enum OpenRequestStatus {
+  OPEN
+  CLOSED
 }
 
 enum ReportStatus {
@@ -117,6 +126,9 @@ model User {
   reportsAgainst      Report[]             @relation("ReportReportedUser")
   moderationDecisions ModerationDecision[]
   notifications       Notification[]
+  openRequests        OpenRequest[]
+  messagesSent        Message[]
+  chatReads           ConversationRead[]
 }
 
 /// A sign-in method linked to a user (Auth.js, US-1). Users are found by
@@ -157,6 +169,7 @@ model Community {
   items               Item[]
   notifications       Notification[]
   moderationDecisions ModerationDecision[]
+  openRequests        OpenRequest[]
 }
 
 model Membership {
@@ -258,6 +271,8 @@ model BorrowRequest {
   borrower      User           @relation(fields: [borrowerId], references: [id], onDelete: Cascade)
   loan          Loan?
   notifications Notification[]
+  messages      Message[]
+  chatReads     ConversationRead[]
 
   @@index([itemId, status])
   @@index([borrowerId])
@@ -306,6 +321,31 @@ model Rating {
 
   @@unique([loanId, raterId])
   @@index([rateeId])
+}
+
+/// A "wanted" post (US-4 #10): what a member needs when search found nothing.
+/// Visible to members of its community only. `communityId` and `requesterId`
+/// come from the session and the database, never from the form.
+model OpenRequest {
+  id          String            @id @default(cuid())
+  communityId String
+  requesterId String
+  /// 1–500 characters after trimming (Zod).
+  description String
+  /// Optional inclusive date range.
+  startDate   DateTime?         @db.Date
+  endDate     DateTime?         @db.Date
+  status      OpenRequestStatus @default(OPEN)
+  /// The day after `endDate`, or 14 days after posting without dates.
+  expiresAt   DateTime
+  createdAt   DateTime          @default(now())
+
+  community     Community      @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  requester     User           @relation(fields: [requesterId], references: [id], onDelete: Cascade)
+  notifications Notification[]
+
+  @@index([communityId, status, expiresAt])
+  @@index([requesterId])
 }
 
 /// A report about an item or a user, reviewed by a community admin.
@@ -375,6 +415,8 @@ model Notification {
   borrowRequestId      String?
   /// The loan a LOAN_DUE_TOMORROW reminder is about (US-6 #12).
   loanId               String?
+  /// The open request an OPEN_REQUEST_POSTED notice is about (US-4 #10).
+  openRequestId        String?
   /// The moderation decision a LISTING_REMOVED / LISTING_REPORT_DISMISSED notice is about (US-8 #21).
   moderationDecisionId String?
   createdAt            DateTime         @default(now())
@@ -385,6 +427,7 @@ model Notification {
   item               Item?               @relation(fields: [itemId], references: [id], onDelete: Cascade)
   borrowRequest      BorrowRequest?      @relation(fields: [borrowRequestId], references: [id], onDelete: Cascade)
   loan               Loan?               @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  openRequest        OpenRequest?        @relation(fields: [openRequestId], references: [id], onDelete: Cascade)
   moderationDecision ModerationDecision? @relation(fields: [moderationDecisionId], references: [id], onDelete: Cascade)
 
   /// At most one notification of each type per loan, so a repeated or
@@ -395,4 +438,39 @@ model Notification {
   @@index([itemId])
   @@index([borrowRequestId])
   @@index([moderationDecisionId])
+  @@index([openRequestId])
+}
+
+/// A chat message about a borrow request (US-9 #22). The conversation is keyed
+/// by the request, which exists from the first "Requested" state and becomes
+/// the loan's request on approval, so one thread covers the whole lifecycle.
+/// `senderId` comes from the session, never from the client. Body is 1–1,000
+/// characters after trimming (Zod) and is always rendered as plain text.
+model Message {
+  id        String   @id @default(cuid())
+  requestId String
+  senderId  String
+  body      String
+  createdAt DateTime @default(now())
+
+  request BorrowRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  sender  User          @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([requestId, createdAt, id])
+  @@index([senderId])
+}
+
+/// How far one participant has read a request's conversation (US-9 AC6). One
+/// row per participant; a user only ever writes their own row.
+model ConversationRead {
+  id         String   @id @default(cuid())
+  requestId  String
+  userId     String
+  lastReadAt DateTime
+
+  request BorrowRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([requestId, userId])
+  @@index([userId])
 }

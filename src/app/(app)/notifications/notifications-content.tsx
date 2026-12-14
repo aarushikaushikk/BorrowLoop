@@ -84,8 +84,7 @@ function NotificationCard({ notification, now }: { notification: NotificationVie
       {notification.kind === "listing_approved" ? (
         <>
           <p className="text-sm">
-            Your listing <strong>{notification.listing.title}</strong> in {community.name} was approved and is now
-            live.
+            Your listing <strong>{notification.listing.title}</strong> in {community.name} was approved and is now live.
           </p>
           <Link href={`/c/${community.id}/my-listings`} className={linkClass}>
             View My listings
@@ -115,8 +114,8 @@ function NotificationCard({ notification, now }: { notification: NotificationVie
       {notification.kind === "listing_submitted" ? (
         <>
           <p className="text-sm">
-            {notification.listing.lenderName ?? "A member"} submitted <strong>{notification.listing.title}</strong>{" "}
-            for review in {community.name}.
+            {notification.listing.lenderName ?? "A member"} submitted <strong>{notification.listing.title}</strong> for
+            review in {community.name}.
           </p>
           {notification.listing.awaitingReview ? null : (
             <p className="text-sm text-zinc-600 dark:text-zinc-400">Already reviewed</p>
@@ -131,8 +130,8 @@ function NotificationCard({ notification, now }: { notification: NotificationVie
         <>
           <p className="text-sm">
             Your request to borrow <strong>{notification.listing.title}</strong> in {community.name} for{" "}
-            {formatDateRange(fromDbDate(notification.request.startDate), fromDbDate(notification.request.endDate))}{" "}
-            was declined.
+            {formatDateRange(fromDbDate(notification.request.startDate), fromDbDate(notification.request.endDate))} was
+            declined.
           </p>
           <Link href={`/c/${community.id}/items/${notification.listing.id}`} className={linkClass}>
             View the item
@@ -163,6 +162,25 @@ function NotificationCard({ notification, now }: { notification: NotificationVie
           ) : null}
           <Link href={`/c/${community.id}/my-listings`} className={linkClass}>
             View My listings
+          </Link>
+        </>
+      ) : null}
+
+      {notification.kind === "open_request_posted" ? (
+        <>
+          <p className="whitespace-pre-line text-sm">
+            {notification.openRequest.requesterName ?? "A member"} is looking for:{" "}
+            <strong>{notification.openRequest.description}</strong>
+            {notification.openRequest.startDate && notification.openRequest.endDate
+              ? ` (${formatDateRange(
+                  fromDbDate(notification.openRequest.startDate),
+                  fromDbDate(notification.openRequest.endDate),
+                )})`
+              : null}{" "}
+            in {community.name}.
+          </p>
+          <Link href={`/c/${community.id}/search`} className={linkClass}>
+            Search this community
           </Link>
         </>
       ) : null}
