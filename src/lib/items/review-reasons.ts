@@ -54,7 +54,7 @@ export const REVIEW_NOTE_MAX = 500;
  * missing, empty or whitespace-only note becomes `null`. Anything that isn't a
  * string is left as is and fails the string check.
  */
-const reviewNoteSchema = z.preprocess(
+export const reviewNoteSchema = z.preprocess(
   (value) => {
     if (value === undefined || value === null) return null;
     if (typeof value !== "string") return value;

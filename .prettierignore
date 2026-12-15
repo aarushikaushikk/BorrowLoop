@@ -1,9 +1,21 @@
-# Generated or tool-owned files.
+# Prettier also skips everything in .gitignore (node_modules, .next, coverage,
+# src/generated, .env*, pr-reviews, ...). The explicit entries below keep
+# tool-owned directories ignored even if .gitignore changes.
 src/generated/
 .next/
 coverage/
 node_modules/
-prisma/migrations/
+
+# Lockfile: written by npm.
 package-lock.json
-# Docs keep hand-aligned tables that Prettier would rewrite.
+
+# Markdown is hand-formatted (aligned tables, line breaks). Reformatting it
+# would rewrite most of docs/ without changing any meaning.
 *.md
+
+# Prisma migrations are generated SQL and must not be edited after they run.
+prisma/migrations/
+
+# Evidence logs and screenshots: recorded output, kept exactly as captured.
+logs/
+docs/mcp/screenshots/

@@ -12,7 +12,7 @@ import { GET } from "@/app/api/cron/loan-reminders/route";
 // `Authorization: Bearer <CRON_SECRET>`. Anything else is refused before any
 // database work.
 
-const SECRET = "test-cron-secret-0123456789abcdef";
+const SECRET = "fake-cron-secret-for-tests-only";
 const ROUTE_URL = "https://borrowloop.test/api/cron/loan-reminders";
 
 function request(headers: Record<string, string> = {}): Request {

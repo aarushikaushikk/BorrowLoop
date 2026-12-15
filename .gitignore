@@ -50,3 +50,8 @@ next-env.d.ts
 # Playwright MCP raw output (screenshots, traces, console logs).
 # Curated, redacted screenshots are copied into docs/mcp/screenshots/.
 /.playwright-mcp/
+
+# Playwright E2E output (reports, traces, screenshots)
+/playwright-report/
+/test-results/
+/blob-report/

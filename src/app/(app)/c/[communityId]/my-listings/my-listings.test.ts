@@ -47,6 +47,8 @@ function mine(overrides: Partial<MyListing> = {}): MyListing {
     submittedAt: hoursAgo(5),
     reviewReason: null,
     reviewNote: null,
+    removalReason: null,
+    removalNote: null,
     ...overrides,
   };
 }
@@ -195,6 +197,19 @@ describe("MyListingsContent listings", () => {
 
     expect(item).toContain("Not approved");
     expect(item).not.toContain("Reason:");
+  });
+
+  it("shows a removed listing as removed by an admin, with the moderation reason and note, not as 'Not approved' (US-8)", async () => {
+    listMyListingsMock.mockResolvedValue([
+      mine({ state: "removed", removalReason: "WEAPON", removalNote: "Confirmed replica." }),
+    ]);
+
+    const [item = ""] = listItems(await renderFor({ communityId: COMMUNITY_ID }));
+
+    expect(item).toContain("Removed by an admin");
+    expect(item).not.toContain("Not approved");
+    expect(item).toContain("Reason: Weapon");
+    expect(item).toContain("Confirmed replica.");
   });
 
   // #58: the owner can now open held and rejected listings on the item page.

@@ -9,13 +9,15 @@ These check the acceptance criteria on real pages. They add to the Vitest suites
 
 ## Preconditions
 
-1. **This branch is running.** Start `npm run dev` from the US-4 worktree (`feature/10-plain-words-search`), at http://localhost:3000.
+1. **`main` is running.** US-4 was merged in #69, so start `npm run dev` from `main` (or a branch based on it), at http://localhost:3000.
 2. **Your dev database has the US-4 migration.** Apply `20261212120000_us4_open_requests` to it (`npm run db:deploy`). Without it, posting an open request fails. Creating or running a migration needs your approval (CLAUDE.md).
-3. **Seed data exists.** `npm run db:seed` creates "Fenway Neighbors" with Alice Lender (ADMIN) and Bob Borrower, and Alice's published listings: Cordless drill, 4-person camping tent, Stand mixer, Portable projector.
+3. **Seed data exists.** `npm run db:seed` creates "Fenway Neighbors" with Alice Lender (ADMIN) and Bob Borrower, and four published listings: Alice's Cordless drill, 4-person camping tent and Stand mixer, and Bob's Portable projector. The seed also blocks the drill from Dec 24 to Dec 27, 2026.
 4. **Your Google account is a member of Fenway Neighbors.** Replace `<id>` below with that community's ID, which is in the URL of its page.
 5. **Optional, for TC-07.** One listing of your own in Fenway Neighbors whose title contains "drill". The US-2 demo left "MCP demo: cordless drill".
 
 "This Saturday" depends on the day the run happens. Work out the expected date before starting, and record it in the run log.
+
+**Watch the drill's seeded block (Dec 24–27, 2026).** Search hides items that aren't free on the requested dates, so if the run's "this Saturday" falls in that range (a run from Dec 20 to Dec 26, 2026, when "this Saturday" is Dec 26), TC-04 finds no drill. That's correct behaviour, not a failure: record TC-04 as "not run (seeded block)", or run it in another week. Only Alice, the drill's owner, could remove the block, and she's a seed account nobody can sign in as.
 
 ## Test cases
 

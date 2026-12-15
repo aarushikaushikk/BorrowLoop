@@ -43,6 +43,7 @@ vi.mock("next/navigation", () => ({ notFound: notFoundMock }));
 vi.mock("@/app/(app)/c/[communityId]/items/[itemId]/actions", () => ({
   addBlockedRangeAction: vi.fn(),
   removeBlockedRangeAction: vi.fn(),
+  reportListingAction: vi.fn(),
 }));
 vi.mock("@/app/(app)/c/[communityId]/loan-requests/actions", () => ({
   requestLoanAction: vi.fn(),
@@ -261,7 +262,7 @@ describe("ItemDetailContent (US-5): borrower view", () => {
     // "Declined" are expected; Approve/Decline controls (including their
     // screen-reader text "Approve request …") are not.
     expect(text(html)).not.toMatch(/\b(Approve|Decline)\b/);
-    expect(tags(html, "button")).toHaveLength(1); // the request form's submit button only
+    expect(tags(html, "button")).toHaveLength(2); // the request form's submit and the US-8 "Report listing" submit
     expect(tags(html, "input").filter((input) => input.name === "requestId")).toEqual([]);
   });
 });
