@@ -1,0 +1,8 @@
+# Gitleaks fingerprint exceptions. Each entry must be one exact finding (commit:file:rule:line),
+# with a reason. Never add a path, rule or wildcard exception. History is not rewritten, so a fake
+# value that already landed in a commit needs an entry here. Review: docs/security.md §15.
+
+# Synthetic CRON_SECRET fixture in a unit test (US-6, #12). Not a credential: the value only exists
+# inside src/app/api/cron/loan-reminders/route.test.ts and is stubbed into process.env for the test.
+# Commit a19bc2d is already in main. The fixture is now an obviously fake value.
+a19bc2db06c7df73812c30db0c61786301e88d6a:src/app/api/cron/loan-reminders/route.test.ts:generic-api-key:15
