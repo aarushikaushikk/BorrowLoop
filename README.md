@@ -46,24 +46,27 @@ BorrowLoop gives a community (a dorm, a campus or a neighborhood) a shared, priv
 | Piece | Setup |
 | --- | --- |
 | Hosting | Vercel, with separate **Production** and **Preview** environments |
-| Database | PostgreSQL on Neon, with **separate databases for Production and Preview**. Prisma 7.10.1 applied all **nine** current `main` migrations (`prisma/migrations/`) to both |
-| Authentication | Auth.js with Google OAuth |
-| Images | Cloudinary |
+| Database | PostgreSQL on Neon, with **separate databases for Production and Preview**. Prisma 7.10.1 applied all **11** migrations (`prisma/migrations/`) to both, as reported by the team. CI independently applies the same 11 to its disposable PostgreSQL containers |
+| Authentication | Auth.js with Google OAuth (production client configured) |
+| Images | Cloudinary (production configured) |
+| CI/CD | GitHub Actions deploys to Vercel with the Vercel CLI: a preview for pull requests, production for pushes to `main` |
 | Scheduled job | Daily due-date reminders through a protected cron endpoint ([`vercel.json`](vercel.json)) |
 
 **Verified so far**
 
+- **Automated production deployment works.** Push to `main` at commit `f4813d9` (the merge of [PR #77](https://github.com/aarushikaushikk/BorrowLoop/pull/77)): [CI run 49610762464](https://github.com/aarushikaushikk/BorrowLoop/actions/runs/49610762464) succeeded in **2m40s**. All five test and scan jobs passed first, then **Deploy production (Vercel)** succeeded in **59s**. **Deploy preview was correctly skipped** on `main`. The CodeQL run for the same commit ([49610762468](https://github.com/aarushikaushikk/BorrowLoop/actions/runs/49610762468)) also succeeded.
+- **Production image rendering was fixed without code changes.** After the first production deployment, Cloudinary item images failed to render. The Next.js image optimizer returned **HTTP 400 `INVALID_IMAGE_OPTIMIZE_REQUEST`**, although the original Cloudinary image URLs worked when opened directly. The production `CLOUDINARY_CLOUD_NAME` environment variable was then **recreated as a Config variable in Vercel**, so that it is available during the prebuilt deployment process (the `next/image` remote pattern is derived from it at build time). [CI run 49610762464](https://github.com/aarushikaushikk/BorrowLoop/actions/runs/49610762464) was **rerun successfully**, including **Vercel production deployment in 1m11s**. Both previously broken item images (**Formal Shoes** and **Yellow Sneakers**) were then **verified visually on the live production website**. No application code or database changes were necessary. **Preview image rendering remains unverified.**
+- **Automated preview deployment works.** Deploy preview succeeded on [PR #67](https://github.com/aarushikaushikk/BorrowLoop/pull/67) and [PR #77](https://github.com/aarushikaushikk/BorrowLoop/pull/77) (and was skipped on `main`, as designed). A preview URL from an earlier run is <https://borrowloop-k4pzvqap6-pranav-sirnapallis-projects.vercel.app>. Preview is protected by Vercel authentication, so it needs a Vercel login to open.
 - **Production Google sign-in works.**
-- **Fenway Neighbors**, the first production community, was initialized with an existing authenticated administrator.
-- An **automated Vercel preview deployment through GitHub Actions** succeeded. Preview URL: <https://borrowloop-k4pzvqap6-pranav-sirnapallis-projects.vercel.app>. Preview is protected by Vercel authentication, so it needs a Vercel login to open.
+- **Fenway Neighbors**, the first production community, was initialized with an existing authenticated administrator, using the idempotent initialization script from [PR #74](https://github.com/aarushikaushikk/BorrowLoop/pull/74).
 
-**Not yet verified:** automated production deployment from the pipeline, and automated Claude PR review authentication (see [CI/CD](#cicd)). Extensive live functional testing of the production site hasn't been done. Credentials and connection strings are held only in Vercel, GitHub and local environment variables, never in this repository.
+**Not verified:** extensive live functional testing of the production site (the full user journey, issue [#28](https://github.com/aarushikaushikk/BorrowLoop/issues/28), is still open). The Neon migration state and the Google OAuth and Cloudinary configuration are recorded from the team's setup and can't be checked from this repository. Credentials and connection strings are held only in Vercel, GitHub and local environment variables, never in this repository.
 
 ## Project status
 
-_Snapshot: pull request statuses checked on 2026-12-14._
+_Snapshot: pull request statuses checked on 2026-12-15 against GitHub._
 
-The required stories are spread across three sprints (Nov 19 to Dec 15, 2026). The table separates what is **merged into `main`** (and so part of the deployed app) from what is **open for review** and what is **not started**. Nothing in the "Open" rows is on `main` until its pull request is reviewed and merged.
+The required stories are spread across three sprints (Nov 19 to Dec 15, 2026). **All nine required stories (US-1 to US-9) are merged into `main`** and part of the deployed app. The table also lists what is still open and what was not started.
 
 | Story / task | Status | Where |
 | --- | --- | --- |
@@ -78,16 +81,18 @@ The required stories are spread across three sprints (Nov 19 to Dec 15, 2026). T
 | US-6 / #12: Loan lifecycle (pickup, return, cancel), reminders, overdue | ✅ Merged | [#66](https://github.com/aarushikaushikk/BorrowLoop/pull/66) |
 | US-7: Ratings and per-community trust scores | ✅ Merged | [#70](https://github.com/aarushikaushikk/BorrowLoop/pull/70) |
 | US-9: Loan chat (polling, unread counts, read-only closed threads) | ✅ Merged | [#72](https://github.com/aarushikaushikk/BorrowLoop/pull/72) |
-| US-8: Moderation and listing reports | 🔄 Implemented, **pending integration** in an open PR | [#71](https://github.com/aarushikaushikk/BorrowLoop/pull/71) |
+| US-8: Moderation and listing reports | ✅ Merged (2026-12-14) | [#71](https://github.com/aarushikaushikk/BorrowLoop/pull/71) |
 | #15: Claude Code hooks | ✅ Merged | [#68](https://github.com/aarushikaushikk/BorrowLoop/pull/68) |
 | #25: Custom Claude Code sub-agents | ✅ Merged | [#64](https://github.com/aarushikaushikk/BorrowLoop/pull/64) |
-| #27: Full CI/CD pipeline and security gates | 🔄 Open; 8 checks pass, the automated Claude PR review fails, production deployment is skipped | [#67](https://github.com/aarushikaushikk/BorrowLoop/pull/67) |
-| #28: Playwright E2E test cases | ✅ Merged | [#73](https://github.com/aarushikaushikk/BorrowLoop/pull/73) |
+| #27: Full CI/CD pipeline and security gates | ✅ Merged (approved) | [#67](https://github.com/aarushikaushikk/BorrowLoop/pull/67) |
+| #27: Playwright sign-in callback assertion fix | ✅ Merged (approved) | [#77](https://github.com/aarushikaushikk/BorrowLoop/pull/77) |
+| #28: Playwright MCP test cases (documented, run manually) | ✅ Merged. Issue #28 itself is still **open**: the full automated user-journey E2E and CI coverage enforcement aren't done | [#73](https://github.com/aarushikaushikk/BorrowLoop/pull/73) |
 | Idempotent production community initialization script | ✅ Merged | [#74](https://github.com/aarushikaushikk/BorrowLoop/pull/74) |
 | US-10: Private pickup map (optional) · Borrow Match agent (optional) | ⏳ **Not implemented** | — |
-| #29: README, blog post, video, reflections, showcase form | 🔄 In progress (this README) | — |
+| Annotated session logs for US-4, US-7, #57, #58, hooks and Playwright test cases | 🔄 **Open, pending final corrections and merge** | [#76](https://github.com/aarushikaushikk/BorrowLoop/pull/76) |
+| #29: README, blog post, video, reflections, showcase form | 🔄 In progress. README in [#75](https://github.com/aarushikaushikk/BorrowLoop/pull/75) (draft); blog, video, reflections and showcase not done (see [Final deliverable links](#final-deliverable-links)) | — |
 
-Statuses come from GitHub as of the snapshot date and can change. Re-check the pull requests for anything marked open.
+Statuses come from GitHub as of the snapshot date and can change.
 
 ## Roles and features
 
@@ -98,7 +103,7 @@ One account can be both **lender** and **borrower**. The role depends on the act
 | **Any signed-in user** | Sign in with Google (any domain), browse open communities and join one as a member, and read their own notifications. |
 | **Lender** | Upload a JPEG or PNG under 5 MB, fill in title, category, condition and description, submit the listing for review, follow it on **My listings** (awaiting review, live, or rejected with reason and note), block and unblock dates, and approve or decline loan requests. |
 | **Borrower** | See the community's approved listings and their unavailable dates, and request an item for a date range that doesn't overlap blocked dates or approved loans. Borrowers can't request their own items. |
-| **Community admin** | Review the queue of new listings (oldest first, marked when waiting over 24 hours), and approve or reject with a fixed reason. Decisions are final and recorded. Admins are notified of new submissions, and lenders are notified of the decision. |
+| **Community admin** | Review the queue of new listings (oldest first, marked when waiting over 24 hours), and approve or reject with a fixed reason. Decisions are final and recorded. Admins are notified of new submissions, and lenders are notified of the decision. Handle member reports of listings through the moderation queue (US-8). |
 
 Also merged and deployed from `main`:
 
@@ -106,8 +111,9 @@ Also merged and deployed from `main`:
 - **Loan lifecycle (US-6):** a **My loans** page, lender-confirmed pickup and return, borrower cancellation, a computed overdue indicator, and daily due-tomorrow reminders from a protected scheduler endpoint. The decline notification (#11) is included.
 - **Ratings (US-7):** both participants of a returned loan rate each other once, 1 to 5. A trust score appears after three ratings.
 - **Loan chat (US-9):** one thread per loan request, readable only by the two participants, with polling every 3 seconds and unread counts.
+- **Moderation (US-8):** community moderation and listing reports ([PR #71](https://github.com/aarushikaushikk/BorrowLoop/pull/71)).
 
-**Pending integration:** US-8 moderation and reports is implemented in [PR #71](https://github.com/aarushikaushikk/BorrowLoop/pull/71) and is not on `main` yet. **Not implemented:** US-10 private pickup map and the Borrow Match agent.
+**Not implemented:** US-10 private pickup map and the Borrow Match agent (both optional).
 
 Full requirements and acceptance criteria: [`docs/PRD.md`](docs/PRD.md).
 
@@ -126,8 +132,8 @@ The original plan used the Claude API for photo-to-listing, listing safety check
 | Database | PostgreSQL (Neon) with Prisma ORM 7.10.1 (`@prisma/adapter-pg`) |
 | Images | Cloudinary |
 | Validation | Zod 4 |
-| Testing | Vitest 5, Testing Library, `@vitest/coverage-v8`. Playwright E2E tests were merged with [PR #73](https://github.com/aarushikaushikk/BorrowLoop/pull/73) and run in CI through [PR #67](https://github.com/aarushikaushikk/BorrowLoop/pull/67) |
-| Tooling | ESLint 9 (`eslint-config-next`), GitHub Actions |
+| Testing | Vitest 5, Testing Library, `@vitest/coverage-v8`. Playwright (3 automated sign-in smoke tests in CI, [PR #67](https://github.com/aarushikaushikk/BorrowLoop/pull/67)) |
+| Tooling | ESLint 9 (`eslint-config-next`), Prettier, GitHub Actions, Gitleaks, CodeQL |
 | Hosting | Vercel (Production and Preview) |
 
 ## System architecture
@@ -162,7 +168,7 @@ flowchart LR
     Cloudinary["Cloudinary<br/>item photos"]
     GH["GitHub Actions<br/>CI/CD"]
 
-    GH -.->|"preview deploy"| Vercel
+    GH -.->|"preview and production deploy"| Vercel
     UI -->|"HTTPS"| Proxy
     Proxy --> Pages
     Proxy --> Actions
@@ -182,7 +188,7 @@ flowchart LR
     Images -->|"validated files only"| Cloudinary
 ```
 
-The dashed GitHub Actions edge is the preview deployment verified in [PR #67](https://github.com/aarushikaushikk/BorrowLoop/pull/67)'s branch. Automated production deployment is still pending.
+The dashed GitHub Actions edge is the automated deployment: previews for pull requests and production for pushes to `main`. Both are verified (see [Deployment](#deployment)).
 
 Every request follows the same order: **authenticate → validate → authorize → apply domain rules → access data**. `proxy.ts` is an extra early gate, not the only check: every page, Server Action and route handler authorizes again on its own.
 
@@ -284,61 +290,51 @@ Tests are split into two Vitest projects so the everyday command can't reach a d
 | `unit` | `npm test` | Zod schemas, domain rules (booking overlap, access decisions), guards, Server Actions and DAL functions with injected fakes, and rendered markup |
 | `db` | `npm run test:db` | Real PostgreSQL: cross-user and cross-community isolation, admin access, listing review races, loan request locking, notifications |
 
-Testing priorities follow the security risks: authorization first, then input validation, date overlap, loan state transitions and upload validation. Cloudinary is always mocked. Unit tests never call external services. Database suites skip when `TEST_DATABASE_URL` isn't set, and the team runs them by hand.
+Testing priorities follow the security risks: authorization first, then input validation, date overlap, loan state transitions and upload validation. Cloudinary is always mocked. Unit tests never call external services. Database suites skip when `TEST_DATABASE_URL` isn't set. Locally the team runs them by hand. CI runs them against a disposable PostgreSQL container and fails if any test is skipped.
 
-### Verified results (December 14, 2026)
+### Verified results in CI (December 15, 2026)
 
-Recorded from the CI/CD branch ([PR #67](https://github.com/aarushikaushikk/BorrowLoop/pull/67)) at commit `33ccf61`:
+From the logs of [CI run 49610762464](https://github.com/aarushikaushikk/BorrowLoop/actions/runs/49610762464), `main` at commit `f4813d9`:
 
-| Metric | Result |
+| Suite | Result |
 | --- | --- |
-| Unit test files passed | 91 |
-| Unit tests passed | 1,776 |
-| Statement coverage | 87.09% |
-| Branch coverage | 84.99% |
-| Function coverage | 86.86% |
-| Line coverage | 87.22% |
+| Unit tests (`npm test`) | **1,953 passed** in 97 files |
+| PostgreSQL integration tests (`npm run test:db`, disposable PostgreSQL container, 11 migrations applied first) | **432 passed** in 22 files |
+| Playwright E2E (`npm run test:e2e`, bundled Chromium) | **3 passed** (the sign-in gate smoke tests) |
+| Dependency audit | 0 vulnerabilities |
+| Gitleaks (full history) | no leaks found |
 
-All four reported unit coverage metrics exceed the project's **70%** requirement. Command:
+**What the three Playwright tests are.** The automated E2E suite ([`e2e/auth-gate.spec.ts`](e2e/auth-gate.spec.ts)) covers only the sign-in gate: redirect that keeps the return path, a forged session cookie, and an off-site `callbackUrl`. It is **not** the full user journey. Separately, the **Playwright MCP test cases** merged in [PR #73](https://github.com/aarushikaushikk/BorrowLoop/pull/73) are written test plans ([`docs/mcp/`](docs/mcp/)) that Claude Code runs against a local dev server by hand. They don't run in CI. An automated **full user-journey E2E** is still required by issue [#28](https://github.com/aarushikaushikk/BorrowLoop/issues/28), which is open.
 
-```bash
-npx vitest run --project unit --coverage
-```
-
-**Database integration tests:** the first integrated CI run against a PostgreSQL service container passed **389 of 390** tests, including all **40** US-9 database tests. The one failure was an outdated strict assertion that was missing `requestId` after US-9. The fix is commit `8c49227` on PR #67. After the `requestId` assertion correction, the **PostgreSQL integration job passes in GitHub Actions** on PR #67. The isolated `src/auth.test.ts` run also passed all 3 tests.
-
-**End-to-end:** the Playwright test cases were merged with [PR #73](https://github.com/aarushikaushikk/BorrowLoop/pull/73), and the automated Playwright E2E job passes on [PR #67](https://github.com/aarushikaushikk/BorrowLoop/pull/67). Coverage enforcement in CI isn't verified here.
+**Coverage.** CI doesn't run coverage and doesn't enforce the project's 70% target: no workflow contains a coverage step. The last coverage measurement is **historical**: on 2026-12-14, on the CI/CD branch ([PR #67](https://github.com/aarushikaushikk/BorrowLoop/pull/67)) at commit `33ccf61`, unit tests only (91 files, 1,776 tests), it reported statements 87.09%, branches 84.99%, functions 86.86% and lines 87.22% (`npx vitest run --project unit --coverage`). It hasn't been re-measured at `f4813d9`, and it excluded the database suites.
 
 Strategy and TDD checkpoints: [`docs/testing.md`](docs/testing.md).
 
 ## CI/CD
 
-**On `main` today** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), on every pull request to `main` and every push to `main`:
+The pipeline was merged with [PR #67](https://github.com/aarushikaushikk/BorrowLoop/pull/67) (approved) and corrected by [PR #77](https://github.com/aarushikaushikk/BorrowLoop/pull/77). Workflows: [`ci.yml`](.github/workflows/ci.yml), [`codeql.yml`](.github/workflows/codeql.yml) and [`claude-review.yml`](.github/workflows/claude-review.yml). Triggers differ per workflow:
 
-1. `npm ci`
-2. `npm run lint`
-3. `npx next typegen` (generates the route types that a fresh checkout lacks)
-4. `npx tsc --noEmit`
-5. `npm run build`
+- `ci.yml` (including the Vercel deploy jobs) runs on pull requests to `main` and on pushes to `main`. Preview deployment runs for pull requests and production deployment for pushes to `main`.
+- `codeql.yml` runs on pull requests to `main`, on pushes to `main`, and weekly on a schedule.
+- `claude-review.yml` (the automated Claude PR review) runs only on pull request events (opened, synchronize, reopened, ready for review) targeting `main`. It does not run on pushes to `main`.
 
-The workflow has read-only repository permissions, doesn't persist checkout credentials, and cancels superseded runs.
+Workflows use least-privilege permissions, don't persist checkout credentials, and never expose secrets to fork PRs.
 
-**Implemented in [PR #67](https://github.com/aarushikaushikk/BorrowLoop/pull/67) (still open, not merged into `main`):** eight pipeline stages. Latest PR checks: 8 successful, 1 failing (the automated Claude PR review) and 1 expected skipped (production deployment).
-
-| # | Stage | Status |
+| # | Stage | Evidence |
 | --- | --- | --- |
-| 1 | Lint and formatting | Implemented |
-| 2 | Type checking | Implemented |
-| 3 | Unit and PostgreSQL integration testing (disposable PostgreSQL service container) | **Verified**: PostgreSQL integration tests pass in GitHub Actions ([see Testing](#testing)) |
-| 4 | Automated Playwright E2E | **Verified**: the E2E job passes in CI |
-| 5 | Dependency audit (`npm audit`) | Implemented |
-| 6 | Automated Claude C.L.E.A.R. PR review | Implemented. **The check currently fails on PR #67** |
-| 7 | Vercel preview deployment | **Verified**: an automated preview deployment succeeded |
-| 8 | Vercel production deployment | Implemented. **Automated production deployment is still pending** |
+| 1 | Lint, Prettier (changed files), type check, unit tests, build | **Verified.** Passed on `main` at `f4813d9` (1,953 unit tests) |
+| 2 | PostgreSQL integration tests (disposable service container, `prisma migrate deploy` of all 11 migrations) | **Verified.** 432 passed, none skipped |
+| 3 | Playwright E2E (sign-in gate smoke tests) | **Verified.** 3 passed. The full user journey isn't automated yet (#28) |
+| 4 | Dependency audit (`npm audit`, any severity fails) | **Verified.** 0 vulnerabilities |
+| 5 | Gitleaks secret scan of the full Git history | **Verified.** No leaks found |
+| 6 | CodeQL static analysis | **Verified.** Succeeded on `main` (run 49610762468) and on PRs #67, #76 and #77 |
+| 7 | Automated Claude C.L.E.A.R. review (`claude-code-action`) | **Verified.** Succeeded and posted review comments on [#76](https://github.com/aarushikaushikk/BorrowLoop/pull/76) and [#77](https://github.com/aarushikaushikk/BorrowLoop/pull/77), and passed on #67 |
+| 8 | Vercel preview deployment (pull requests) | **Verified.** Succeeded on #67 and #77. Skipped on `main` |
+| 9 | Vercel production deployment (pushes to `main`) | **Verified.** Succeeded in 59s on `f4813d9`, after all other jobs passed |
 
-Implementing a stage isn't the same as verifying it. Only the items marked **Verified** have been observed working.
+CI run 49610762464 on `main` took 2m40s end to end on its first attempt. It was later rerun successfully, with the production deployment taking 1m11s (see [Deployment](#deployment)). Details of the gates and the one-time Vercel and Claude setup: [`docs/deployment.md`](docs/deployment.md).
 
-**Security scanning in the pipeline (also in PR #67):** **Gitleaks** scans for committed secrets and **CodeQL** performs static analysis. Dependency audit is stage 5. These checks guard the same rules as [`docs/security.md`](docs/security.md).
+**History, for honesty.** The pipeline didn't pass first time. Earlier automated Claude review runs on the PR #67 branch failed before it succeeded on 2026-12-14, and one database test had an outdated assertion that was missing `requestId` after US-9 (fixed in commit `8c49227`). The E2E job showed as failed on [PR #76](https://github.com/aarushikaushikk/BorrowLoop/pull/76), whose checks ran before the sign-in callback assertions were stabilized in PR #77. These are fixed on `main`.
 
 **A genuine Gitleaks catch.** A synthetic test credential blocked a merge commit. It was investigated, replaced, and addressed with **one narrowly scoped exception for that historical fingerprint** so the old commit stops re-triggering. No security gate was disabled.
 
@@ -413,7 +409,7 @@ Actual invocations, recorded in [`logs/sub-agents/`](logs/sub-agents/):
 | [`test-writer-evidence.md`](logs/sub-agents/test-writer-evidence.md) | `test-writer` independent review of the US-6 lifecycle tests |
 | [`us9-loan-chat-evidence.md`](logs/sub-agents/us9-loan-chat-evidence.md) | US-9 loan chat (#22): `test-writer` before implementation, plus the AI disclosure |
 
-**US-8 evidence** is on [PR #71](https://github.com/aarushikaushikk/BorrowLoop/pull/71) and isn't on `main` yet, so it isn't linked as a repository path.
+**US-8** was merged in [PR #71](https://github.com/aarushikaushikk/BorrowLoop/pull/71). Its annotated session evidence isn't linked here as a repository path.
 
 ### Independent C.L.E.A.R. PR reviews
 
@@ -422,6 +418,7 @@ A separate Claude session reviews a PR with the `/review-pr` skill, and a human 
 - PR #47 and #59, with the v1 vs. v2 comparison: [`logs/review-pr/`](logs/review-pr/) ([`review-pr-evidence.md`](logs/review-pr/review-pr-evidence.md))
 - PR #63: [`pr-reviews/pr-63-20261211-0050.md`](pr-reviews/pr-63-20261211-0050.md)
 - PR #68: [`pr-reviews/pr-68-20261212-1637.md`](pr-reviews/pr-68-20261212-1637.md)
+- **Automated reviews** by the `claude-review.yml` workflow post a C.L.E.A.R. comment on each PR. Examples: [PR #76](https://github.com/aarushikaushikk/BorrowLoop/pull/76) and [PR #77](https://github.com/aarushikaushikk/BorrowLoop/pull/77). A human still decides what to do with them.
 
 ### MCP servers
 
@@ -444,6 +441,8 @@ A separate Claude session reviews a PR with the `/review-pr` skill, and a human 
 | Playwright MCP run with screenshots | [`logs/playwright-mcp/`](logs/playwright-mcp/), [`docs/mcp/screenshots/`](docs/mcp/screenshots/) |
 | GitHub MCP and PostgreSQL MCP demonstrations | [`logs/github-mcp/github-mcp-evidence.md`](logs/github-mcp/github-mcp-evidence.md), [`logs/postgresql-mcp/postgresql-mcp-evidence.md`](logs/postgresql-mcp/postgresql-mcp-evidence.md) |
 | Custom sub-agent invocations, including US-9 | [`logs/sub-agents/`](logs/sub-agents/) |
+
+**Pending:** annotated session logs for US-4, US-7, #57, #58, the hooks and the Playwright test cases are in [PR #76](https://github.com/aarushikaushikk/BorrowLoop/pull/76), which is still open and awaiting final corrections and merge. Scrum notes aren't linked here because none are in the repository.
 
 ### AI disclosure
 
@@ -474,7 +473,7 @@ logs/                     annotated Claude Code session evidence
 .claude/                  project settings, hooks, custom skills and sub-agents
 pr-reviews/               independent C.L.E.A.R. PR reviews
 vercel.json               Vercel cron for loan reminders
-.github/workflows/        CI (the full pipeline is in PR #67)
+.github/workflows/        CI/CD, CodeQL and automated Claude PR review
 ```
 
 ## Documentation
@@ -483,7 +482,8 @@ vercel.json               Vercel cron for loan reminders
 | --- | --- |
 | [`docs/PRD.md`](docs/PRD.md) | User stories, acceptance criteria, sprint plan |
 | [`docs/architecture.md`](docs/architecture.md) | Data model, guards, booking rules, decision log (§12) |
-| [`docs/testing.md`](docs/testing.md) | Test strategy, TDD checkpoints, CI plan |
+| [`docs/testing.md`](docs/testing.md) | Test strategy, TDD checkpoints, CI |
+| [`docs/deployment.md`](docs/deployment.md) | CI/CD stages, deployments and one-time setup |
 | [`docs/security.md`](docs/security.md) | Security requirements and PR checklist |
 | [`docs/design/US2DESIGN.md`](docs/design/US2DESIGN.md) | Manual listing and admin review design |
 | [`docs/superpowers/specs/2026-12-08-notifications-design.md`](docs/superpowers/specs/2026-12-08-notifications-design.md) | In-app notifications design |
@@ -494,7 +494,7 @@ vercel.json               Vercel cron for loan reminders
 | --- | --- |
 | Repository | <https://github.com/aarushikaushikk/BorrowLoop> |
 | Live production application | <https://borrowloop-blond.vercel.app> |
-| Technical blog post | _Placeholder: link to be added_ |
+| Technical blog post | _Not published yet: link to be added_ |
 | Demonstration video | _Placeholder: link to be added_ |
 | Reflections and showcase form | _Placeholder: links to be added_ |
 
