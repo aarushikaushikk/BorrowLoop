@@ -3,7 +3,7 @@
 **Author:** Aarushi Kaushik
 **Tool:** Claude Code v2.1.346 (desktop app), model Opus 5.5
 **Session date:** 12 December 2026 (about 08:36 to 09:14 local time)
-**Work covered:** Task #15: planning three project hooks in plan mode (PreToolUse file protection, PostToolUse Prettier and ESLint, Stop unit tests), installing Prettier, writing and testing the hook scripts, how to test them, checking from the `/hooks` screen that a hook was live, and the description for PR #68 with a one-line AI disclosure.
+**Work covered:** Task #15: planning three project hooks in plan mode (PreToolUse file protection, PostToolUse Prettier and ESLint, Stop unit tests), installing Prettier, writing and testing the hook scripts, how to test them, checking on the `/hooks` screen that the PreToolUse hook was registered and then seeing it refuse a write, and the description for PR #68 with a one-line AI disclosure.
 
 ## How to read this log
 
@@ -20,9 +20,9 @@
 | Step | What happened | Commit | Section |
 | --- | --- | --- | --- |
 | Plan | Two questions (Prettier, Stop hook behaviour), then the plan | — | 1 |
-| Build | Prettier install, three hook scripts, `settings.json`, tests, docs | `630d5ee` | 2 |
-| How to test | Three ways to check the hooks | — | 3 |
-| Live check | My pasted `/hooks` screen; a blocked write as proof | — | 4 |
+| Build | Prettier install, three hook scripts, `settings.json`, docs; Claude's sample-input tests of all three scripts and live checks of PreToolUse and PostToolUse | `630d5ee` | 2 |
+| How to test | Claude's instructions for three ways to check the hooks (no results from me in the transcript) | — | 3 |
+| Live check | My pasted `/hooks` screen (PreToolUse registered); Claude's blocked write shows that hook running | — | 4 |
 | PR #68 | PR description, AI disclosure, one-line version | — | 5–7 |
 
 ## The hooks as committed
@@ -250,7 +250,7 @@ The commit also adds `.prettierrc.json` (print width 120, semicolons, double quo
   this on its own branch before committing.
 ```
 
-> **Annotation:** Claude installed Prettier 3.10.2 as a pinned dev dependency and reviewed the `npm audit` output. The JSONL shows that the first "did not run 1 call" was a command containing `git stash list`, refused by our permission deny rules, and Claude reran it without that part. It chose the print width by measuring how much existing code each width would change: 120 changed 641 lines in 54 files, against 2,590 lines at 100 and 857 at 130. It pipe-tested each script with sample input. The first Stop-hook test reported "could not run", because Vitest 5 writes its JSON report to a file, so Claude changed the script to use a temporary file. The second "did not run 1 call" is the new PreToolUse hook refusing Claude's own write to `prisma/migrations/`, which was the live test. Lint, `tsc` and all 1,054 unit tests passed. Claude flagged that I was still on the #58 branch and that the untracked `docs/design/US4PLAN.md` should stay out of this commit. I then created `feature/configure-hooks` and committed as `630d5ee`, but that commit did include `US4PLAN.md`.
+> **Annotation:** Claude installed Prettier 3.10.2 as a pinned dev dependency and reviewed the `npm audit` output. The JSONL shows that the first "did not run 1 call" was a command containing `git stash list`, refused by our permission deny rules, and Claude reran it without that part. It chose the print width by measuring how much existing code each width would change: 120 changed 641 lines in 54 files, against 2,590 lines at 100 and 857 at 130. Claude, not me, then pipe-tested each script by feeding it sample input directly, which checks the script but not that Claude Code calls it. The first Stop-hook test reported "could not run", because Vitest 5 writes its JSON report to a file, so Claude changed the script to use a temporary file. The second "did not run 1 call" is the new PreToolUse hook refusing Claude's own write to `prisma/migrations/`, which was the live test of that hook. For PostToolUse, the live check was a probe file that Claude wrote and reported as formatted. The Stop hook was tested only with sample input here; the transcript shows no live run of it. Lint, `tsc` and all 1,054 unit tests passed. Claude flagged that I was still on the #58 branch and that the untracked `docs/design/US4PLAN.md` should stay out of this commit. I then created `feature/configure-hooks` and committed as `630d5ee`, but that commit did include `US4PLAN.md`.
 
 ## 3. How to test the hooks
 
@@ -323,7 +323,7 @@ The commit also adds `.prettierrc.json` (print width 120, semicolons, double quo
   criteria.
 ````
 
-> **Annotation:** I asked how to test this. Claude gave three levels: check that `/hooks` lists the three hooks, pipe sample input into each script without Claude, and ask Claude to do things in a real session. It pointed out that a refused `.env` edit doesn't prove the hook works, because the existing deny rules in `.claude/settings.json` also block it, so the lock-file or migrations case is the real test. This transcript doesn't show me running the pipe tests myself.
+> **Annotation:** I asked how to test this. Claude gave three levels: check that `/hooks` lists the three hooks, pipe sample input into each script without Claude, and ask Claude to do things in a real session. It pointed out that a refused `.env` edit doesn't prove the hook works, because the existing deny rules in `.claude/settings.json` also block it, so the lock-file or migrations case is the real test. These are instructions, not results: the transcript doesn't show me running the pipe tests or the real-session prompts. The sample-input tests that it does report are the ones Claude ran in section 2.
 
 ## 4. My pasted `/hooks` screen: registered, but is it running?
 
@@ -372,7 +372,7 @@ The commit also adds `.prettierrc.json` (print width 120, semicolons, double quo
   works.
 ```
 
-> **Annotation:** I opened `/hooks`, pasted the PreToolUse detail screen and asked whether it was running. Claude explained that the screen only shows that the hook is registered, because it runs only when Claude tries an Edit or Write. It then tried to write `prisma/migrations/zz-hook-probe.txt` (the "did not run 1 call"). The hook refused it, and Claude listed the migrations folder to show nothing was created. It also explained how to see each of the three hooks in action, since a hook that succeeds quietly leaves no trace in the UI.
+> **Annotation:** I opened `/hooks`, pasted the PreToolUse detail screen and asked whether it was running. Claude explained that the screen only shows that the hook is registered, because it runs only when Claude tries an Edit or Write. It then tried to write `prisma/migrations/zz-hook-probe.txt` (the "did not run 1 call"). The hook refused it, and Claude listed the migrations folder to show nothing was created. My part was the `/hooks` screen; the write that set off the hook was Claude's. This confirms the PreToolUse hook only, not the other two. It also explained how to see each of the three hooks in action, since a hook that succeeds quietly leaves no trace in the UI.
 
 ## 5. The PR description
 
@@ -440,7 +440,7 @@ The commit also adds `.prettierrc.json` (print width 120, semicolons, double quo
   ```
 ````
 
-> **Annotation:** I asked for a PR message. Claude checked read-only for a PR template (there isn't one), the current branch and the branch's commits. It found that my commit `630d5ee` included the unrelated `docs/design/US4PLAN.md` and asked me to remove it or mention it. The description follows the issue's acceptance criteria and explains that the Stop hook runs `npm test` (the unit project), not the plain `vitest run` the issue names. It also lists the limits: Bash isn't covered, about 54 files aren't in Prettier style yet, and the `npm audit` findings come from other packages.
+> **Annotation:** I asked for a PR message. Claude checked read-only for a PR template (there isn't one), the current branch and the branch's commits. It found that my commit `630d5ee` included the unrelated `docs/design/US4PLAN.md` and asked me to remove it or mention it. The description follows the issue's acceptance criteria and explains that the Stop hook runs `npm test` (the unit project), not the plain `vitest run` the issue names. It also lists the limits: Bash isn't covered, about 54 files aren't in Prettier style yet, and the `npm audit` findings come from other packages. In the draft's Testing section, "Each script tested by hand" means Claude's own sample-input tests from section 2, not tests I ran. The draft also says `/hooks` lists all three hooks, but the only `/hooks` screen in this transcript is the PreToolUse one I pasted.
 
 ## 6. An AI disclosure
 
@@ -555,12 +555,12 @@ I made the commit myself, outside the session, after the summary in section 2. I
 
 ## Reflection on the workflow
 
-**What worked.** Planning asked about the two choices that mattered: Prettier would have caused noisy reformatting diffs, and a blocking Stop hook would have broken our TDD RED checkpoints. The Prettier width was chosen by measuring changed lines instead of guessing. Each script was tested with sample input and then live in the session. When I asked whether the hook was running, Claude explained the difference between registered and running and showed a real refusal.
+**What worked.** Planning asked about the two choices that mattered: Prettier would have caused noisy reformatting diffs, and a blocking Stop hook would have broken our TDD RED checkpoints. The Prettier width was chosen by measuring changed lines instead of guessing. Claude tested all three scripts with sample input, then checked PreToolUse and PostToolUse live in the session. When I asked whether the hook was running, Claude explained the difference between registered and running and showed a real refusal.
 
-**What I directed.** I chose to install Prettier and match the current style, to make the Stop hook report-only, and to approve the install through the plan. I checked `/hooks` myself, and I asked for the AI disclosure to be one line.
+**What I directed.** I chose to install Prettier and match the current style, to make the Stop hook report-only, and to approve the install through the plan. I opened the PreToolUse entry in `/hooks` myself, and I asked for the AI disclosure to be one line.
 
-**Guardrails that showed up.** Our permission deny rules refused a command that contained `git stash`. The new hook then refused Claude's own writes to `prisma/migrations/` twice, once while testing and once for my live check. Claude also pointed out that the existing deny rules already cover `.env` files, so a refused `.env` edit wouldn't show whether the hook works.
+**Guardrails that showed up.** Our permission deny rules refused a command that contained `git stash`. The new hook then refused Claude's own writes to `prisma/migrations/` twice, once while testing (section 2) and once when I asked whether it was running (section 4). Claude also pointed out that the existing deny rules already cover `.env` files, so a refused `.env` edit wouldn't show whether the hook works.
 
-**What isn't verified.** I didn't paste results from the manual pipe tests in section 3, only the `/hooks` screen. The PostToolUse hook's report of unfixable ESLint problems and the Stop hook's failure message were tested with sample input, but I didn't see either one in a real session. The Windows `npm.cmd` change wasn't tested on Windows.
+**What isn't verified.** The transcript has no human-run test of the scripts: section 3 is instructions only, and all I pasted was the `/hooks` screen for PreToolUse. The PostToolUse hook's report of unfixable ESLint problems and the Stop hook (both its silent pass and its failure message) were tested by Claude with sample input, and the transcript doesn't show either one in a real session. The Windows `npm.cmd` change wasn't tested on Windows.
 
 **Follow-ups.** `docs/design/US4PLAN.md` went into PR #68 even though Claude flagged it in sections 2, 5 and 7. Issue #15 is still open, because the merged description has no "Closes #15" line. The five `npm audit` findings (one critical, in `cross-spawn`) are outside this task. Teammates need to run `npm install` to get Prettier. About 54 existing files will pick up formatting changes the first time Claude edits them.

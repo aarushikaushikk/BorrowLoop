@@ -13,7 +13,7 @@
 - Lines ending in "· summary" are Claude's end-of-turn recap.
 - **`❯ <bash-input>` lines are commands I ran myself** in Claude Code's `!` bash mode (section 21: `gh issue edit 57`; section 22: `npx prisma migrate deploy`). Every Git and GitHub mutation was mine, because our project rules block Claude from them. I made all the commits in my own terminal between prompts, so they don't appear in the transcript. Claude only ran read-only `git status` and `git log` to check that a checkpoint was committed before starting the next one.
 - **This log sits next to the US-2 logs** because #57 was split off from the US-2 update during planning (`us-02-update-design.md`, where #57 was created as a later task).
-- Edits made for submission: my home-folder path is shortened to `~`, and the project's memory folder to `<project>`. In section 12 I pasted terminal output that contained a database URL with its password; the URL and password, and the Neon host names in that output and in Claude's replies, are replaced with `[REDACTED…]`. No emails appear. The `/private/tmp/claude-501/...` path is a temporary scratchpad folder on my machine.
+- Edits made for submission: my home-folder path is shortened to `~`, and the project's memory folder to `<project>`. In section 12 I pasted terminal output that contained a database URL with its password; the URL and password, and the Neon host names and database name wherever they appear in this log, are replaced with `[REDACTED…]`. No emails appear. The path of a temporary scratchpad folder on my machine is replaced with `[REDACTED: temp path]`; file names are kept.
 
 ## The work at a glance
 
@@ -465,7 +465,7 @@ Note: The user's next message may contain a correction or preference. Pay close 
   `src/generated/prisma`. `npx tsc --noEmit` came back with no errors.
 
   **Heads-up:** the database `prisma migrate` connected to is the Neon one
-  (`neondb` on `…neon.tech`). Applying with `npm run db:migrate` changes that
+  (`[REDACTED: database name]` on `[REDACTED: Neon host]`). Applying with `npm run db:migrate` changes that
   shared database, so I haven't run it. You may want to apply it yourself, and
   also to your test database before `npm run test:db`.
 
@@ -932,7 +932,7 @@ Note: The user's next message may contain a correction or preference. Pay close 
   Loaded Prisma config from prisma.config.ts.
 
   Prisma schema loaded from prisma/schema.prisma.
-  Datasource "db": PostgreSQL database "neondb", schema "public" at
+  Datasource "db": PostgreSQL database "[REDACTED: database name]", schema "public" at
   "[REDACTED: Neon host]"
 
   4 migrations found in prisma/migrations
@@ -1654,11 +1654,11 @@ Note: The user's next message may contain a correction or preference. Pay close 
   you run one command:
 
   Ran 1 shell command, wrote 1 file (ctrl+o to expand)
-  ⎿  /private/tmp/claude-501/s/107797807984/scratchpad/issue57-body.md
+  ⎿  [REDACTED: temp path]/issue57-body.md
 
 ⏺ I didn't change #57, because `CLAUDE.md` says only a human edits issues.
   Instead, the updated issue text is ready in this file:
-  `/private/tmp/claude-501/s/107797807984/scratchpad/issue57-body.md`
+  `[REDACTED: temp path]/issue57-body.md`
 
   Changes from the current issue:
   - **New criterion:** "When a lender submits a listing for review, that
@@ -1671,13 +1671,13 @@ Note: The user's next message may contain a correction or preference. Pay close 
 
   Run this to apply it. The `!` runs it here so you'll see the result:
   ```
-  ! gh issue edit 57 --body-file /private/tmp/claude-501/s/107797807984/scratchpad/issue57-body.md
+  ! gh issue edit 57 --body-file [REDACTED: temp path]/issue57-body.md
   ```
 
   You could keep the boxes unticked until the PR is reviewed and merged. If so,
   tell me and I'll switch them back to `- [ ]` in the file before you run it.
 
-❯ <bash-input> gh issue edit 57 --body-file /private/tmp/claude-501/s/107797807984/scratchpad/issue57-body.md</bash-input>
+❯ <bash-input> gh issue edit 57 --body-file [REDACTED: temp path]/issue57-body.md</bash-input>
 
 ❯ <bash-stdout>https://github.com/aarushikaushikk/BorrowLoop/issues/57</bash-stdout><bash-stderr></bash-stderr>
 
@@ -1715,7 +1715,7 @@ Note: The user's next message may contain a correction or preference. Pay close 
 ❯ <bash-stdout>Loaded Prisma config from prisma.config.ts.
 
 Prisma schema loaded from prisma/schema.prisma.
-Datasource "db": PostgreSQL database "neondb", schema "public" at "[REDACTED: Neon host]"
+Datasource "db": PostgreSQL database "[REDACTED: database name]", schema "public" at "[REDACTED: Neon host]"
 
 4 migrations found in prisma/migrations
 
@@ -1957,10 +1957,10 @@ No pending migrations to apply.</bash-stdout><bash-stderr></bash-stderr>
 ❯ create pr description short and to the point
 
   Ran 1 shell command, wrote 1 file (ctrl+o to expand)
-  ⎿  /private/tmp/claude-501/s/107797807984/scratchpad/pr57-body.md
+  ⎿  [REDACTED: temp path]/pr57-body.md
 
 ⏺ I've written the PR description. It's below, and also saved to
-  `/private/tmp/claude-501/s/107797807984/scratchpad/pr57-body.md`. The project
+  `[REDACTED: temp path]/pr57-body.md`. The project
   rules don't let me open the PR, so you'll need to open it on GitHub.
 
   ---
@@ -2020,7 +2020,7 @@ No pending migrations to apply.</bash-stdout><bash-stderr></bash-stderr>
 
   To open it, push `feature/US-2-notification-system`, then run:
   ```
-  ! gh pr create --base main --title "feat: in-app notifications for listing review (#57)" --body-file /private/tmp/claude-501/s/107797807984/scratchpad/pr57-body.md
+  ! gh pr create --base main --title "feat: in-app notifications for listing review (#57)" --body-file [REDACTED: temp path]/pr57-body.md
   ```
 ````
 

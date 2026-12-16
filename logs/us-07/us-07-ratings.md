@@ -12,7 +12,7 @@
 - Collapsed tool calls ("ctrl+o to expand") are collapsed as Claude Code shows them. Where I checked a collapsed call in the JSONL, the annotation says so. "Did not run 1 call" in section 2 is a command the auto-mode permission classifier refused; the annotation says which.
 - **`❯ <bash-input>` lines are commands I ran myself** in Claude Code's `!` bash mode, with their output in the `<bash-stdout>` / `<bash-stderr>` lines after them. That includes every `git add`, `git commit`, `git push` and the `gh pr create` that opened PR #70. Our project rules block Claude from Git and GitHub mutations, so each time I asked it to commit or push it gave me the command instead. Claude itself only ran read-only `gh` commands (`gh issue view`, `gh pr view`, `gh pr checks`, `gh run list/watch/view`).
 - **This session ran at the same time as my US-4 session** (`../us-04/us-04-plain-words-search.md`). Each ran in its own git worktree next to my main checkout `Borrowloop`: this one in `Borrowloop-us7`, the other in `Borrowloop-us4`. Both sessions started at 15:24 local time, the JSONL working directories show the two folders, and the `git worktree list` Claude ran in section 6 lists both.
-- Edits made for submission: my home-folder path is shortened to `~`. No emails, passwords or database URLs appear in this session. Claude never read the `.env*` files; it only listed which ones existed. The `/private/tmp/claude-501/...` paths are temporary scratchpad folders on my machine.
+- Edits made for submission: my home-folder path is shortened to `~`. No emails, passwords or database URLs appear in this session. Claude never read the `.env*` files; it only listed which ones existed. Temporary folder paths on my machine (one contained my OS username and the full session UUID), a background task ID and a tool-use ID are replaced with `[REDACTED: …]`; file names are kept.
 
 ## The session at a glance
 
@@ -1068,11 +1068,11 @@ Foreign key constraint violated on the constraint: `Notification_communityId_fke
   including what hasn't been run.
 
   Wrote 1 file (ctrl+o to expand)
-  ⎿  /private/tmp/claude-501/s/869066771802/scratchpad/pr-us7-description.md
+  ⎿  [REDACTED: temp path]/pr-us7-description.md
 
 ⏺ The PR description is written and saved here:
 
-  `/private/tmp/claude-501/s/869066771802/scratchpad/pr-us7-description.md`
+  `[REDACTED: temp path]/pr-us7-description.md`
 
   It follows the same sections as your US-6 PR (#66). The AI Disclosure says:
   - **Tool:** Claude Code (Claude Opus 5.5).
@@ -1096,7 +1096,7 @@ Foreign key constraint violated on the constraint: `Notification_communityId_fke
   ```bash
   gh pr create --base main --head feature/20-ratings \
     --title "feat: rate after a loan with per-community trust scores (#20)" \
-    --body-file /private/tmp/claude-501/s/869066771802/scratchpad/pr-us7-description.md
+    --body-file [REDACTED: temp path]/pr-us7-description.md
   ```
 
   The scratchpad folder can be cleared, so open the PR soon or copy the file
@@ -1104,7 +1104,7 @@ Foreign key constraint violated on the constraint: `Notification_communityId_fke
 
 ❯ <bash-input>gh pr create --base main --head feature/20-ratings \
   --title "feat: rate after a loan with per-community trust scores (#20)" \
-  --body-file /private/tmp/claude-501/s/869066771802/scratchpad/pr-us7-description.md</bash-input>
+  --body-file [REDACTED: temp path]/pr-us7-description.md</bash-input>
 
 ❯ <bash-stdout>https://github.com/aarushikaushikk/BorrowLoop/pull/70</bash-stdout><bash-stderr></bash-stderr>
 ````
@@ -1134,9 +1134,9 @@ Foreign key constraint violated on the constraint: `Notification_communityId_fke
     accounts.
 
 ❯ <task-notification>
-  <task-id>bpatq50yf</task-id>
-  <tool-use-id>toolu_01TZt3fykm496ZmRC5ynqcrm</tool-use-id>
-  <output-file>/private/tmp/claude-501/-Users-aarushikaushik-Desktop-Coursework-AI-COding-Borrowloop-us7/21c85e40-e31e-4216-9c82-23bbcb280b9a/tasks/bpatq50yf.output</output-file>
+  <task-id>[REDACTED: task ID]</task-id>
+  <tool-use-id>[REDACTED: tool-use ID]</tool-use-id>
+  <output-file>[REDACTED: temp path]/tasks/[REDACTED: task ID].output</output-file>
   <status>completed</status>
   <summary>Background command "Wait for the PR's CI run to finish" completed
   (exit code 0)</summary>

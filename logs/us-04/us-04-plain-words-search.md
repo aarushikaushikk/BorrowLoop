@@ -13,7 +13,7 @@
 - **`❯ <bash-input>` lines are commands I ran myself** in Claude Code's `!` bash mode, with their output in the `<bash-stdout>` / `<bash-stderr>` lines after them. That includes every `git add`, `git commit` and `git push`. Our project rules block Claude from Git mutations, so each time I asked it to commit or push it gave me the command instead. The RED commit (`b4da7f7`) was made outside this session, before I typed "committed" in section 3. I opened PR #69 on GitHub after the session ended.
 - **"Plain words" search uses no AI.** The Claude API was removed from the app on 6 December 2026 (US-2, #7). As the plan and the code in this session show, the search reads the text with rules: stop words are dropped, a small hand-written synonym table widens the keywords ("hang shelves" also finds drills, stud finders and levels), dates such as "this Saturday" or "Dec 20" are read from the text, and each result's reason line is built from what matched.
 - **This session ran at the same time as my US-7 session** (`../us-07/us-07-ratings.md`). Each ran in its own git worktree next to my main checkout `Borrowloop`: this one in `Borrowloop-us4`, the other in `Borrowloop-us7`. Both sessions started at 15:24 local time, the JSONL working directories show the two folders, and `git worktree list` in the US-7 session lists both. That is why both needed `.env.test` copied in, and why both ran into the same flaky reminder test.
-- Edits made for submission: my home-folder path is shortened to `~`. The Neon database host name is replaced with `[REDACTED: Neon host]`. No emails or passwords appear. Claude never read the `.env*` files; it only checked whether they existed.
+- Edits made for submission: my home-folder path is shortened to `~`. The Neon host name and database name are replaced with `[REDACTED: Neon host]` and `[REDACTED: database name]`. No emails or passwords appear. Claude never read the `.env*` files; it only checked whether they existed.
 
 ## The session at a glance
 
@@ -1111,7 +1111,7 @@ Error: The datasource.url property is required in your Prisma config file when u
 Loaded Prisma config from prisma.config.ts.
 
 Prisma schema loaded from prisma/schema.prisma.
-Datasource "db": PostgreSQL database "neondb", schema "public" at "[REDACTED: Neon host]"
+Datasource "db": PostgreSQL database "[REDACTED: database name]", schema "public" at "[REDACTED: Neon host]"
 
 8 migrations found in prisma/migrations
 
@@ -1135,7 +1135,7 @@ migrations/
 All migrations have been successfully applied.</bash-stdout><bash-stderr></bash-stderr>
 
 ⏺ The migrations applied, but they went to a hosted database, not a local one:
-  Neon (`neondb` at `[REDACTED: Neon host]`). That raises a question
+  Neon (`[REDACTED: database name]` at `[REDACTED: Neon host]`). That raises a question
   before I write any test data into it.
 
   **Is this Neon database shared with your team?** If Pranav or others use the
