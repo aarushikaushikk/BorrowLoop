@@ -23,8 +23,7 @@ graph LR
     DAL --> DB[("PostgreSQL")]
     SA --> CLD["Cloudinary<br/>item photos"]
     SA --> AUTH["Auth.js<br/>Google OAuth"]
-    VERCEL["Vercel hosting<br/>+ daily cron 08:00"] -->|loan reminders| SA
-    U -. "chat poll every 3 s" .-> SA
+    VERCEL["Vercel hosting"]
   end
 
   CI -->|deploy| VERCEL
@@ -39,6 +38,4 @@ What each box backs up, in case of questions:
 | Data access layer | `src/server/dal/*`. Every query filters by the user's membership in the query itself. |
 | Pure domain logic | `src/server/domain/*`: loan state machine, date overlap, trust score, search parsing |
 | Upload check | `src/server/images/validate-upload.ts`. JPEG/PNG by magic bytes, under 5 MB, before Cloudinary. |
-| Chat polling | `GET /api/c/<communityId>/requests/<requestId>/messages?after=<id>` |
-| Reminders | `vercel.json` cron → `/api/cron/loan-reminders` |
 | CI | `.github/workflows/ci.yml`: lint, type-check, build |

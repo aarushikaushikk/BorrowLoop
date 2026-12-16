@@ -1,102 +1,57 @@
-# Sprint 1 Standups
+# Sprint 1 Stand-ups
 
 **Sprint:** Sprint 1 (Nov 19–30, 2026)
 **Team:** Aarushi Kaushik, Pranav Sirnapalli
 
 ---
 
-## Async Standup 1: Project Setup and CI
+## Stand-up 1 (Update 1)
 
-**Date:** 21st November, 2026
+**Date:** Mon Nov 23, 2026
 
-### Done Since Last Standup
+### Pranav
 
-- **Pranav:**
-  - Finalized the Next.js scaffold (PR #31).
-  - Configured Claude Code and added the project docs: `CLAUDE.md`, PRD, architecture, testing and security (PR #32, brought into `main` by PR #33).
-  - Added the GitHub Actions CI workflow for lint, type-check and build (PR #34, brought into `main` by PR #35).
-- **Aarushi:**
-  - Created the Sprint 1–3 issues and milestones, and set up the task board (#3).
-  - Opened the Postgres (Prisma) + Cloudinary setup (PR #36): first-pass schema, initial migration, Cloudinary upload helper and seed.
+- **Done:** Got the Next.js project set up and configured Claude Code. Wrote the project docs (`CLAUDE.md`, PRD, architecture, testing and security) so we're both working from the same rules. Added the CI workflow, so lint, type-check and build now run on every PR. Finished Google sign-in and joining a community (US-1). Wrote up my HW4 session logs.
+- **Next:** Start on availability (US-3), so lenders can block dates on their items. Also start the `/add-feature` skill for HW5.
+- **Blockers:** None right now.
 
-### Doing Next
+### Aarushi
 
-- **Pranav:** US-1 Google sign-in and community access (#6).
-- **Aarushi:** Merge PR #36, then start US-2 (#7).
+- **Done:** Created the issues and milestones for all three sprints and set up the task board. Set up the database with Prisma and connected Cloudinary for photos. Finished listing an item from a photo (US-2): the photo goes to Cloudinary and Claude suggests the title, category and condition. Wrote up my HW4 session log.
+- **Next:** Write up the Sprint 1 planning and stand-up notes, and tidy up anything left on US-2.
+- **Blockers:** Some decisions are still open, like where we host the database and how people join a community.
 
-### Blockers / Concerns
+### Problems We Hit
 
-- Several architecture decisions are still open (`docs/architecture.md` §12), including database hosting (D1), the final schema (D2) and how members join a community (D4).
-- HW4 is due Nov 22.
+- Our first setup work (the Claude Code setup and the CI workflow) was merged into the setup branch instead of `main`. To get it into `main`, we had to raise a second PR for each one. It cost us some time but nothing broke.
+- A few tasks are finished but their issues are still open, so the board doesn't match the issue list.
 
 ### Action Items
 
-| Owner | Action |
-|-------|--------|
-| Aarushi | Merge the Prisma + Cloudinary setup (PR #36) so US-1 and US-2 can build on the schema |
-| Pranav | Finish US-1 (#6) on top of the new schema |
-| Aarushi, Pranav | Write the HW4 annotated session logs |
+- **Both:** Always open feature PRs against `main`.
+- **Both:** Close issues as soon as the work is done.
+- **Pranav:** Start US-3.
+- **Aarushi:** Write the Sprint 1 notes.
 
 ---
 
-## Async Standup 2: HW4 Delivered, US-1 and US-2 Merged
+## Stand-up 2 (Update 2)
 
-**Date:** 23rd November, 2026
+**Date:** Sun Nov 29, 2026
 
-### Done Since Last Standup
+### Pranav
 
-- **Pranav:**
-  - US-1 Google authentication and community access merged (PR #37, Nov 22).
-  - HW4 annotated session logs for the setup, CI and US-1 (PR #40).
-- **Aarushi:**
-  - Postgres (Prisma) + Cloudinary setup merged (PR #36, Nov 22), which closes #1.
-  - HW4 annotated session log for task #1 (PR #38, refs #5).
-  - US-2 list an item from a photo merged (PR #39). It uploads to Cloudinary and uses Claude to suggest the listing fields and flag prohibited items.
+- **Done:** Finished availability (US-3): lenders can block and unblock dates, and there's now an item page. Built three HW5 skills, `/add-feature`, `/security-audit` and `/debug-ci`, and improved each one to a second version after trying it out. Got a head start on loan requests (US-5), writing the tests first.
+- **Next:** Finish loan requests and get Aarushi to review them.
+- **Blockers:** None.
 
-### Doing Next
+### Aarushi
 
-- **Pranav:** US-3 availability (#8) and the HW5 skill work.
-- **Aarushi:** Close out the Sprint 1 notes (#9) and follow up on US-2.
-
-### Blockers / Concerns
-
-- Issues #2, #4 and #6 stay open even though their work has merged, so the issue list and the board don't match.
+- **Done:** Finished the Sprint 1 planning and stand-up notes.
+- **Next:** Plan for Sprint 2: the Playwright MCP server, Claude Code hooks and plain-words search (US-4).
+- **Blockers:** HW5 is due Dec 6, and it'll compete with the Sprint 2 stories for time.
 
 ### Action Items
 
-| Owner | Action |
-|-------|--------|
-| Pranav | Start US-3 (#8) |
-| Aarushi | Finish the Sprint 1 planning, standups and retro (#9) |
-| Aarushi, Pranav | Close issues whose work has merged |
-
----
-
-## Async Standup 3: US-3 and HW5 Skills
-
-**Date:** 29th November, 2026
-
-### Done Since Last Standup
-
-- **Pranav:**
-  - US-3 lender-blocked availability and the item detail page merged (PR #44), which closes #8.
-  - HW5 skills: `/add-feature` v1 (PR #41, refs #13), `/security-audit` (PR #43, closes #42) and `/debug-ci` v1 and v2 (PR #46, closes #45).
-- **Aarushi:**
-  - #9 (Sprint 1 notes) closed on Nov 24.
-  - No PRs opened or merged between Nov 24 and Nov 29.
-
-### Doing Next
-
-- **Pranav:** US-5 loan requests (#11). The PR opened on Nov 30 (PR #47).
-- **Aarushi:** Sprint 2 work: Playwright MCP (#14), hooks (#15) and US-4 (#10).
-
-### Blockers / Concerns
-
-- US-3 merged inside Sprint 1's dates, but the board lists it under Sprint 2.
-
-### Action Items
-
-| Owner | Action |
-|-------|--------|
-| Pranav | Open the US-5 PR (#11) |
-| Aarushi, Pranav | Plan Sprint 2: US-4 to US-6 and the HW5 deliverables (due Dec 6) |
+- **Pranav:** Put loan requests up for review.
+- **Both:** Plan Sprint 2 together: US-4 to US-6 and the HW5 deliverables.

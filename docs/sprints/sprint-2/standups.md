@@ -1,104 +1,61 @@
-# Sprint 2 Standups
+# Sprint 2 Stand-ups
 
 **Sprint:** Sprint 2 (Dec 1–7, 2026)
 **Team:** Aarushi Kaushik, Pranav Sirnapalli
-**Notes:** Async standups, drafted from GitHub PR and issue activity. There are no meeting transcripts. Dates are PR open and merge dates.
 
 ---
 
-## Async Standup 1: HW5 Evidence and US-5 in Review
+## Stand-up 1 (Update 1)
 
-**Date:** 2nd December, 2026
+**Date:** Thu Dec 3, 2026
 
-### Done Since Last Standup
+### Pranav
 
-- **Pranav:**
-  - Opened US-5 request and approve a loan (PR #47, Nov 30), built with the `/add-feature` v2 skill and TDD.
-  - Opened the HW5 `/add-feature` demonstration evidence (PR #48, refs #13).
-  - Opened the GitHub MCP integration and US-3 review evidence (PR #50, for #49).
-- **Aarushi:**
-  - No PRs opened or merged between Nov 30 and Dec 2.
+- **Done:** Recorded the `/add-feature` demo for HW5. Connected the GitHub MCP server and used it to review the availability work. Connected the PostgreSQL MCP server with a read-only database user, so Claude can look at data but can't change it. Loan requests (US-5) are ready for review.
+- **Next:** Write down our rule that Claude only gets read-only access to GitHub, then fix whatever comes up in the loan requests review.
+- **Blockers:** Waiting on review for loan requests.
 
-### Doing Next
+### Aarushi
 
-- **Pranav:** PostgreSQL MCP integration (#51), then get PR #47 reviewed.
-- **Aarushi:** Playwright MCP (#14), the `/review-pr` skill for writer/reviewer PRs (#26), and US-4 (#10).
-
-### Blockers / Concerns
-
-- HW5 is due Dec 6, and its work competes with the US-4 to US-6 stories.
+- **Done:** Working on the `/review-pr` skill, which reviews a PR using the C.L.E.A.R. checklist.
+- **Next:** Finish `/review-pr` and use it to review Pranav's loan requests. Then connect the Playwright MCP server.
+- **Blockers:** HW5 is due Dec 6, so the borrowing stories might slip.
 
 ### Action Items
 
-| Owner | Action |
-|-------|--------|
-| Pranav | Finish the PostgreSQL MCP work (#51) |
-| Aarushi | Review US-5 (PR #47) |
-| Aarushi | Start Playwright MCP (#14) |
+- **Aarushi:** Review loan requests with `/review-pr`.
+- **Pranav:** Write up the read-only GitHub access rule.
 
 ---
 
-## Async Standup 2: Claude API Removed, US-2 Reworked
+## Stand-up 2 (Update 2)
 
-**Date:** 6th December, 2026
+**Date:** Mon Dec 7, 2026
 
-### Done Since Last Standup
+### Pranav
 
-- **Pranav:**
-  - HW5 evidence merged on Dec 4: `/add-feature` demonstration (PR #48), GitHub MCP (PR #50, closes #49) and PostgreSQL MCP with a read-only database role (PR #53, closes #51).
-  - Documented read-only GitHub access for reviews (PR #54).
-- **Aarushi:**
-  - US-2 reworked as manual listings with admin review (PR #59, closes #7). Design: `docs/design/US2DESIGN.md`.
-  - Added the `/review-pr` C.L.E.A.R. review skill (PR #55) and its v2 (PR #56), part of #26.
-  - Opened #57 (notification system) and #58 (lenders block dates on listings awaiting review) as follow-ups from the US-2 rework.
+- **Done:** Finished all the HW5 evidence for `/add-feature` and the GitHub and PostgreSQL MCP servers. Wrote up the read-only GitHub access rule. Working through the review comments on loan requests.
+- **Next:** Get loan requests merged, then start the loan lifecycle (US-6) and the sub-agents.
+- **Blockers:** None.
 
-### Doing Next
+### Aarushi
 
-- **Pranav:** Get US-5 (PR #47) merged.
-- **Aarushi:** Playwright MCP (#14) and the HW5 session logs.
+- **Done:** Finished `/review-pr` (two versions) and ran it on loan requests. We lost access to the Claude API because of API credits, so I reworked photo listings (US-2): lenders now fill in the details themselves, and a community admin approves every new listing before anyone else can see it. Connected Playwright MCP and recorded it walking through a listing from upload to approval. Wrote my HW5 session logs. Added two follow-up tasks from the rework: in-app notifications, and letting lenders block dates on listings that are still waiting for review.
+- **Next:** Notifications first, then plain-words search (US-4) and ratings (US-7).
+- **Blockers:** Without the Claude API, plain-words search and the Borrow Match agent need a new plan.
 
-### Blockers / Concerns
+### Problems We Hit
 
-- The Claude API was removed from the app because of API credits. US-2's suggested fields and safety check no longer work, and US-4 and the Borrow Match agent (#17) both depended on Claude.
+- Losing the Claude API mid-project meant redoing US-2 and rethinking search.
+- HW5 took most of the week, so US-4, US-5 and US-6 didn't finish. They move to Sprint 3.
 
 ### Decisions
 
-- **D6, D7 (2026-12-06):** listings are filled in by hand, uploads go to Cloudinary only, and every new listing stays hidden until a community admin approves it (`docs/architecture.md` §9.3, §12).
-- The rejection reasons, including the prohibited-item categories, are recorded on #7 (`docs/PRD.md` US-2).
+- Lenders fill in listings by hand, photos go to Cloudinary only, and every new listing stays hidden until an admin approves it.
+- The rejection reasons are fixed, including the list of prohibited items.
 
 ### Action Items
 
-| Owner | Action |
-|-------|--------|
-| Aarushi | Record Playwright MCP evidence for US-2 (#14) |
-| Aarushi, Pranav | Decide how US-4 matching works without the Claude API |
-
----
-
-## Async Standup 3: HW5 Wrap-Up
-
-**Date:** 7th December, 2026
-
-### Done Since Last Standup
-
-- **Aarushi:**
-  - Connected the Playwright MCP server with a recorded US-2 run: photo listing → admin review → live (PR #60, #14).
-  - Annotated HW5 session logs, including `/review-pr` v1 and v2 runs on PR #47 (PR #61).
-- **Pranav:**
-  - US-5 (PR #47) was in review with `/review-pr` findings.
-
-### Doing Next
-
-- **Aarushi:** Notifications (#57), then US-4 (#10) and US-7 (#20).
-- **Pranav:** Merge US-5 (#11), then US-6 (#12) and the sub-agents (#25).
-
-### Blockers / Concerns
-
-- None of US-4, US-5 or US-6 finished in Sprint 2. All three move to Sprint 3, which already holds US-7 to US-10.
-
-### Action Items
-
-| Owner | Action |
-|-------|--------|
-| Aarushi | Write the HW5 retrospective (#18) and the Sprint 2 notes (#19) |
-| Aarushi, Pranav | Move US-4, US-5, US-6, #15 and #16 to Sprint 3 on the board |
+- **Aarushi:** Write the HW5 retrospective and the Sprint 2 notes.
+- **Both:** Decide how plain-words search works without the Claude API.
+- **Both:** Move US-4, US-5, US-6, the hooks task and the worktrees task to Sprint 3.
